@@ -121,10 +121,22 @@ export function skeleton(rows = 6) {
   return h`<div class="card"><div class="card-body stack">${Array.from({ length: rows }, (_, i) => h`<div class="row gap-12"><div class="skel" style="width:28px;height:28px;border-radius:99px"></div><div class="grow stack gap-4"><div class="skel" style="height:11px;width:${30 + ((i * 37) % 50)}%"></div><div class="skel" style="height:9px;width:${15 + ((i * 23) % 30)}%"></div></div><div class="skel" style="height:22px;width:76px;border-radius:99px"></div></div>`)}</div></div>`;
 }
 export function kpiSkeleton(n = 4) { return h`<div class="kpis">${Array.from({ length: n }, () => h`<div class="card kpi"><div class="skel" style="height:11px;width:60%"></div><div class="skel" style="height:24px;width:40%"></div></div>`)}</div>`; }
-export function kpi({ label, value, iconName, foot, href, alert, suffix, tone = '' }) {
-  const body = h`<div class="kpi-top"><div class="kpi-label">${label}</div>${iconName ? h`<span class="kpi-ico">${ic(iconName)}</span>` : ''}</div><div class="kpi-value">${value}${suffix ? h` <small>${suffix}</small>` : ''}</div>${foot ? h`<div class="kpi-foot">${foot}</div>` : ''}`;
+export function kpi({ label, value, iconName, foot, href, alert, suffix, tone = '', meter = null }) {
+  const num = typeof value === 'number' && Number.isFinite(value) ? h`<span data-num="${value}">${value}</span>` : value;
+  const bar = meter === null || meter === undefined ? '' : h`<div class="kpi-meter" title="${Math.round(meter)}%"><span style="width:${Math.max(0, Math.min(100, Math.round(meter)))}%"></span></div>`;
+  const body = h`<div class="kpi-top"><div class="kpi-label">${label}</div>${iconName ? h`<span class="kpi-ico">${ic(iconName)}</span>` : ''}</div><div class="kpi-value">${num}${suffix ? h` <small>${suffix}</small>` : ''}</div>${bar}${foot ? h`<div class="kpi-foot">${foot}</div>` : ''}`;
   const cls = `card kpi ${alert ? 'alert' : ''} ${tone ? `tone-${tone}` : ''}`;
   return href ? h`<a class="${cls}" href="${href}" data-link>${body}</a>` : h`<div class="${cls}">${body}</div>`;
+}
+/** Animate every [data-num] inside root from 0 to its value (once; skipped when motion is reduced). */
+export function countUp(root, ms = 900) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  root.querySelectorAll('[data-num]').forEach((el) => {
+    const end = Number(el.dataset.num); if (!end || !Number.isFinite(end)) return;
+    const t0 = performance.now(), dec = String(el.dataset.num).includes('.') ? 1 : 0;
+    const step = (t) => { const p = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - p, 3); el.textContent = (end * e).toFixed(dec); if (p < 1) requestAnimationFrame(step); };
+    el.textContent = '0'; requestAnimationFrame(step);
+  });
 }
 export function pageHead(title, desc, actions = '') {
   return h`<div class="page-head"><div><h1>${title}</h1>${desc ? h`<p class="desc">${desc}</p>` : ''}</div><div class="page-actions">${actions}</div></div>`;
