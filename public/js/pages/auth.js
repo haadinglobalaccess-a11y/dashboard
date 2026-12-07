@@ -8,13 +8,15 @@ function layout(form) {
     <section class="auth-form"><div class="inner">
       <div class="brand" style="padding:0"><div class="brand-mark" style="width:40px;height:40px"><img src="/img/logo.png" alt="HaadinGlobal logo"></div><div class="brand-text"><div class="brand-name">Haadin<span class="g">Global</span></div><div class="brand-sub">Digital Agency · Operations</div></div></div>
       ${form}
+      <div class="auth-foot"><span>© ${new Date().getFullYear()} HaadinGlobal · Sahiwal, Pakistan</span><a href="https://www.haadinglobal.com/" target="_blank" rel="noopener noreferrer">haadinglobal.com</a></div>
     </div></section>
     <aside class="auth-side" aria-hidden="true">
       <div>
         <div class="eyebrow">HaadinGlobal team workspace</div>
-        <h2>Pakistan’s results-driven digital marketing agency.</h2>
-        <p>One place for the team to plan campaigns, produce videos and designs, get approvals, log daily work and track attendance — for every client we grow.</p>
-        <div class="auth-points">
+        <h2>Grow your business <em>online</em> — together.</h2>
+        <p>Pakistan’s results-driven digital marketing agency. One workspace to plan campaigns, produce videos and designs, get approvals, log daily work and track attendance for every client we grow.</p>
+        <div class="auth-stats"><div><b>12+</b><span>Services delivered</span></div><div><b>6</b><span>Countries served</span></div><div><b>2025</b><span>Established</span></div></div>
+        <div class="auth-points" style="margin-top:28px">
           <div>${ic('circleCheck')}<span>Approval workflows for videos & designs with full revision history</span></div>
           <div>${ic('shield')}<span>Role-based access — everyone sees only what they should</span></div>
           <div>${ic('chart')}<span>Live dashboards from real records, exportable to Excel</span></div>

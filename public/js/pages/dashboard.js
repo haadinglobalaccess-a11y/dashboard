@@ -13,39 +13,47 @@ const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, 
 export default async function dashboard({ el, me, setCrumbs }) {
   setCrumbs([{ label: 'Dashboard' }]);
   const first = (me.employee?.full_name || '').split(' ')[0];
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: me.company.timezone || undefined });
   mount(el, h`
-    <div class="page-head"><div><h1>${greet()}${first ? `, ${first}` : ''}</h1><p class="desc">Live overview of ${me.company.name}${me.user.role === 'super_admin' ? '' : ' for the teams you manage'} — updated <span data-updated>just now</span>.</p></div>
-      <div class="page-actions"><button class="btn" data-refresh>${ic('refresh')} Refresh</button><a class="btn" href="/analytics">${ic('download')} Reports</a></div></div>
-    <div data-body>${kpiSkeleton(8)}${skeleton(5)}</div>`);
+    <section class="hero">
+      <div>
+        <div class="eyebrow">${today}</div>
+        <h1>${greet()}${first ? h`, <em>${first}</em>` : ''}</h1>
+        <p>Live overview of ${me.company.name}${me.user.role === 'super_admin' ? '' : ' for the teams you manage'} — every campaign, edit and approval in one place. Updated <span data-updated>just now</span>.</p>
+        <div class="hero-actions">
+          ${me.permissions.includes('tasks.manage') ? h`<button class="btn primary" data-newtask>${ic('plus')} New task</button>` : ''}
+          <a class="btn" href="/analytics">${ic('download')} Reports</a>
+          <button class="btn" data-refresh>${ic('refresh')} Refresh</button>
+        </div>
+      </div>
+      <div class="hero-stats" data-hero>${[1, 2, 3].map(() => h`<div class="hero-stat"><div class="skel" style="height:10px;width:60%;opacity:.3"></div><div class="skel" style="height:26px;width:50%;margin-top:10px;opacity:.3"></div></div>`)}</div>
+    </section>
+    <div data-body>${kpiSkeleton(6)}${skeleton(5)}</div>`);
   const body = $('[data-body]', el);
 
   async function load() {
     let d;
     try { d = await get('/dashboard'); } catch (e) { mount(body, errorState(e)); body.querySelector('[data-retry]')?.addEventListener('click', load); return; }
     render(d);
-    $('[data-updated]', el).textContent = new Date(d.generatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    $('[data-updated]', el).textContent = new Date(d.generatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: me.company.timezone || undefined });
   }
 
   function render(d) {
     const k = d.kpis;
     const delta = k.monthlyOutputPrev ? Math.round(((k.monthlyOutput - k.monthlyOutputPrev) / k.monthlyOutputPrev) * 100) : null;
     const deptAvg = (() => { const r = d.departments.filter(x => x.on_time_rate !== null); return r.length ? Math.round(r.reduce((a, b) => a + b.on_time_rate, 0) / r.length) : null; })();
+    mount($('[data-hero]', el), h`
+      <a class="hero-stat" href="/performance" data-link><div class="l">${ic('trend')} Monthly output</div><div class="v">${k.monthlyOutput}</div><div class="f">${delta === null ? 'Tasks + creatives approved' : h`<span class="${delta >= 0 ? 'delta-up' : 'delta-down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span> vs last month`}</div></a>
+      <a class="hero-stat" href="/performance" data-link><div class="l">${ic('target')} On-time delivery</div><div class="v">${k.onTimeRate ?? '—'}${k.onTimeRate !== null ? h`<small>%</small>` : ''}</div><div class="f">Dept. avg ${deptAvg ?? '—'}${deptAvg !== null ? '%' : ''} · 30 days</div></a>
+      <a class="hero-stat" href="/attendance" data-link><div class="l">${ic('clock')} Present today</div><div class="v">${k.presentToday}<small> / ${k.expectedToday}</small></div><div class="f">${d.attendanceToday.late || 0} late · ${d.attendanceToday.on_leave || 0} on leave</div></a>`);
     mount(body, h`
-      <div class="kpis">
+      <div class="kpis kpis-6">
         ${kpi({ label: 'Pending approvals', value: k.pendingApprovals, iconName: 'hourglass', href: '#approvals', foot: h`${d.pending.creatives} creative · ${d.pending.tasks} task · ${d.pending.reports} report · ${d.pending.leave} leave` })}
         ${kpi({ label: 'Overdue tasks', value: k.overdueTasks, iconName: 'alert', href: '/tasks?status=overdue', alert: k.overdueTasks > 0, foot: 'Past deadline, not completed' })}
-        ${kpi({ label: 'Active projects', value: k.activeProjects, iconName: 'folder', href: '/projects', foot: h`${d.attention.length} need attention` })}
-        ${kpi({ label: 'Today’s attendance', value: k.presentToday, suffix: `/ ${k.expectedToday}`, iconName: 'clock', href: '/attendance', foot: h`${d.attendanceToday.late || 0} late · ${d.attendanceToday.on_leave || 0} on leave` })}
-        ${kpi({ label: 'Monthly output', value: k.monthlyOutput, iconName: 'trend', href: '/performance', foot: delta === null ? 'Tasks completed + creatives approved' : h`<span class="${delta >= 0 ? 'delta-up' : 'delta-down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span> vs last month` })}
-        ${kpi({ label: 'On-time delivery', value: k.onTimeRate ?? '—', suffix: k.onTimeRate !== null ? '%' : '', iconName: 'target', href: '/performance', foot: 'Tasks completed this month' })}
-      </div>
-      <div class="kpis">
-        ${kpi({ label: 'Employees', value: k.totalEmployees, iconName: 'users', href: '/employees', foot: h`${k.activeEmployees} active` })}
-        ${kpi({ label: 'Clients', value: k.totalClients, iconName: 'briefcase', href: '/clients', foot: h`${k.activeClients} active` })}
-        ${kpi({ label: 'Total tasks', value: k.totalTasks, iconName: 'tasks', href: '/tasks', foot: h`${k.completedTasks} completed` })}
-        ${kpi({ label: 'In progress', value: k.inProgressTasks, iconName: 'activity', href: '/tasks?status=in_progress', foot: 'Tasks being worked on' })}
-        ${kpi({ label: 'Completed tasks', value: k.completedTasks, iconName: 'circleCheck', href: '/tasks?status=completed', foot: k.totalTasks ? `${Math.round((k.completedTasks / k.totalTasks) * 100)}% of all tasks` : '' })}
-        ${kpi({ label: 'Department performance', value: deptAvg ?? '—', suffix: deptAvg !== null ? '%' : '', iconName: 'chart', href: '/performance', foot: 'Avg. on-time, last 30 days' })}
+        ${kpi({ label: 'Active projects', value: k.activeProjects, iconName: 'folder', href: '/projects', tone: 'violet', foot: h`${d.attention.length} need attention` })}
+        ${kpi({ label: 'Tasks in progress', value: k.inProgressTasks, iconName: 'activity', href: '/tasks?status=in_progress', tone: 'blue', foot: h`${k.completedTasks} of ${k.totalTasks} completed` })}
+        ${kpi({ label: 'Clients', value: k.totalClients, iconName: 'briefcase', href: '/clients', tone: 'orange', foot: h`${k.activeClients} active` })}
+        ${kpi({ label: 'Team members', value: k.totalEmployees, iconName: 'users', href: '/employees', tone: 'green', foot: h`${k.activeEmployees} active` })}
       </div>
 
       <div class="grid g-main">
@@ -87,11 +95,11 @@ export default async function dashboard({ el, me, setCrumbs }) {
     const st = Object.fromEntries(d.statusDist.map(s => [s.status, s.n]));
     donut($('[data-status]', body), { items: [
       { label: 'Not started', value: st.not_started || 0, color: 'var(--ink-4)' }, { label: 'In progress', value: st.in_progress || 0, color: SERIES[0] },
-      { label: 'Under review', value: st.under_review || 0, color: 'var(--violet)' }, { label: 'On hold / blocked', value: (st.on_hold || 0) + (st.blocked || 0), color: SERIES[1] },
-      { label: 'Completed', value: st.completed || 0, color: SERIES[2] }
+      { label: 'Under review', value: st.under_review || 0, color: 'var(--s3)' }, { label: 'On hold / blocked', value: (st.on_hold || 0) + (st.blocked || 0), color: 'var(--s4)' },
+      { label: 'Completed', value: st.completed || 0, color: 'var(--s6)' }
     ], sub: 'tasks' });
     $('[data-depts]', body).innerHTML = String(d.departments.length ? hbars(d.departments.map(x => ({ label: x.name, value: x.completed, display: h`${x.completed} <span class="muted" style="font-weight:400">· ${x.on_time_rate ?? '—'}${x.on_time_rate !== null ? '%' : ''} on time${x.overdue ? h` · <span class="overdue-text">${x.overdue} overdue</span>` : ''}</span>` }))) : empty('No departments in scope', '', { small: true }));
-    barChart($('[data-att]', body), { labels: d.attendanceTrend.map(a => a.date), short: shortDay, stacked: true, height: 200, series: [{ name: 'Present', values: d.attendanceTrend.map(a => a.present), color: SERIES[0] }, { name: 'Late', values: d.attendanceTrend.map(a => a.late), color: SERIES[1] }, { name: 'Half day', values: d.attendanceTrend.map(a => a.half_day), color: SERIES[2] }] });
+    barChart($('[data-att]', body), { labels: d.attendanceTrend.map(a => a.date), short: shortDay, stacked: true, height: 200, series: [{ name: 'Present', values: d.attendanceTrend.map(a => a.present), color: 'var(--s6)' }, { name: 'Late', values: d.attendanceTrend.map(a => a.late), color: 'var(--s4)' }, { name: 'Half day', values: d.attendanceTrend.map(a => a.half_day), color: 'var(--s2)' }] });
     const v = d.videoStats;
     $('[data-video]', body).innerHTML = String(h`<div class="grid g-2" style="gap:10px">
       <div><div class="kpi-label">Awaiting approval</div><div class="kpi-value">${v.pending || 0}</div></div>
@@ -103,6 +111,7 @@ export default async function dashboard({ el, me, setCrumbs }) {
   }
 
   $('[data-refresh]', el).onclick = load;
+  $('[data-newtask]', el)?.addEventListener('click', async () => { const t = await (await import('./tasks.js')).openTaskForm(); if (t) window.__navigate(`/tasks/${t.id}`); });
   await load();
   const timer = setInterval(() => { if (!document.hidden) load(); }, 60000);
   return () => clearInterval(timer);

@@ -854,3 +854,11 @@ textarea.input { border-radius: 12px; }
   .kpi-value { font-size: 24px; }
   .auth-form h1 { font-size: 30px; margin-top: 32px; }
 }
+.sb-user .avatar { width: 34px; height: 34px; font-size: 12px; }
+.auth-foot a { color: var(--ink-2); font-weight: 550; }
+.auth-foot a:hover { color: var(--accent); }
+
+/* Dashboard: six KPI tiles on one row on wide screens */
+@media (min-width: 1280px) { .kpis.kpis-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (min-width: 761px) and (max-width: 1279px) { .kpis.kpis-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .kpis, .kpis.kpis-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .kpi-value { font-size: 24px; } }
