@@ -344,3 +344,26 @@ function openHelp() {
 
 export const appState = state;
 route();
+
+// Phones show table rows as cards: give every cell its column name (read by CSS as a label)
+// and mark the row's main cell. Runs after any change to the page, batched per frame.
+function labelTables() {
+  for (const t of document.querySelectorAll('.table-wrap > table.table')) {
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.replace(/[↑↓↕]/g, '').trim());
+    for (const tr of t.querySelectorAll('tbody > tr')) {
+      if (tr.dataset.labeled) continue;
+      tr.dataset.labeled = '1';
+      let first = true;
+      [...tr.children].forEach((td, i) => {
+        td.setAttribute('data-label', td.colSpan > 1 ? '' : heads[i] || '');
+        if (first && !td.classList.contains('check')) { td.classList.add('td-primary'); first = false; }
+      });
+    }
+  }
+}
+let labelQueued = false;
+new MutationObserver(() => {
+  if (labelQueued) return;
+  labelQueued = true;
+  requestAnimationFrame(() => { labelQueued = false; labelTables(); });
+}).observe(document.body, { childList: true, subtree: true });

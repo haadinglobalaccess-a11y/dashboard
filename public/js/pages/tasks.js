@@ -153,6 +153,26 @@ export async function list({ el, me, can, setCrumbs, query, navigate }) {
         if (cell) cell.insertAdjacentHTML('beforeend', String(h`<a class="cal-ev ${t.status === 'completed' ? 'done' : t.is_overdue ? 'late' : ''}" href="/tasks/${t.id}" title="${t.title}">${t.title}</a>`));
       }
     } catch (e) { toastError(e); }
+    // Phones: days show coloured bars; tapping a day lists its tasks below the grid.
+    const cal = $('.cal', body);
+    if (!cal) return;
+    cal.insertAdjacentHTML('afterend', '<div class="cal-agenda" data-agenda></div>');
+    const agenda = $('[data-agenda]', body);
+    const pick = (cell) => {
+      $$('.cal-day.picked', cal).forEach(c => c.classList.remove('picked'));
+      cell.classList.add('picked');
+      const evs = $$('.cal-ev', cell);
+      const label = new Date(cell.dataset.day + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+      mount(agenda, h`<div class="cal-agenda-head">${label}<span>${evs.length} task${evs.length === 1 ? '' : 's'}</span></div>${evs.length
+        ? h`<div class="list">${evs.map(a => h`<a class="list-item" href="${a.getAttribute('href')}" data-link><span class="cal-dot ${a.classList.contains('done') ? 'done' : a.classList.contains('late') ? 'late' : ''}"></span><div class="grow main-t">${a.textContent}</div>${ic('chevronRight')}</a>`)}</div>`
+        : h`<div class="small muted" style="padding:6px 2px 4px">Nothing due on this day.</div>`}`);
+    };
+    cal.addEventListener('click', (e) => {
+      if (!matchMedia('(max-width: 760px)').matches) return;
+      const cell = e.target.closest('.cal-day'); if (!cell) return;
+      e.preventDefault(); pick(cell);
+    });
+    pick($(`[data-day="${todayIso()}"]`, cal) || $$('.cal-day', cal).find(c => !c.classList.contains('out') && $('.cal-ev', c)) || $(`[data-day="${month}-01"]`, cal));
   }
 
   function render() {

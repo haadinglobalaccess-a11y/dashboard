@@ -5,7 +5,14 @@ const SERVICES = ['Meta Ads', 'Google Ads', 'TikTok Ads', 'SEO', 'Social Media',
 
 function layout(form) {
   return h`<div class="auth">
-    <section class="auth-form"><div class="inner">
+    <section class="auth-form">
+    <div class="auth-mhero">
+      <div class="brand" style="padding:0"><div class="brand-mark" style="width:42px;height:42px"><img src="/img/logo.png" alt=""></div><div class="brand-text"><div class="brand-name">Haadin<span class="g">Global</span></div><div class="brand-sub">Digital Agency · Operations</div></div></div>
+      <div class="eyebrow">Team workspace</div>
+      <h2>Grow your business <em>online</em> — together.</h2>
+      <div class="chips">${SERVICES.slice(0, 4).map(x => h`<span>${x}</span>`)}<span>+${SERVICES.length - 4} more</span></div>
+    </div>
+    <div class="inner">
       <div class="brand" style="padding:0"><div class="brand-mark" style="width:40px;height:40px"><img src="/img/logo.png" alt="HaadinGlobal logo"></div><div class="brand-text"><div class="brand-name">Haadin<span class="g">Global</span></div><div class="brand-sub">Digital Agency · Operations</div></div></div>
       ${form}
       <div class="auth-foot"><span>© ${new Date().getFullYear()} HaadinGlobal · Sahiwal, Pakistan</span><a href="https://www.haadinglobal.com/" target="_blank" rel="noopener noreferrer">haadinglobal.com</a></div>
