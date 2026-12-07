@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Opsdesk — company management & operations platform for small creative/service teams. Zero runtime dependencies (Node.js 22+ built-ins only).",
   "type": "module",
+  "main": "server/index.js",
   "private": true,
   "engines": {
     "node": ">=22.5.0"

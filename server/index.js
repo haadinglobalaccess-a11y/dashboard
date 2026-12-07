@@ -1,16 +1,15 @@
 import { config } from './config.js';
-import { openDb, get } from './db.js';
+import { openDb } from './db.js';
+import { ensureFirstAdmin } from './lib/bootstrap.js';
 import { createServer } from './app.js';
 import { startJobs } from './jobs.js';
 import { log } from './lib/log.js';
 
 openDb();
+ensureFirstAdmin(process.env, log);
 const server = createServer();
 server.listen(config.port, config.host, () => {
   log.info(`HaadinGlobal Operations running at ${config.appUrl}`, { env: config.env, db: config.dbFile });
-  if (!get('SELECT id FROM users LIMIT 1')) {
-    log.warn('No users yet. Create the first Super Admin with:  npm run create-admin   (or load demo data with: npm run seed)');
-  }
 });
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

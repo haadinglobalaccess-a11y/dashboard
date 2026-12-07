@@ -24,13 +24,14 @@ import analyticsModule from './modules/analytics.js';
 import settingsModule from './modules/settings.js';
 import filesModule from './modules/files.js';
 import searchModule from './modules/search.js';
+import { setupStatus } from './lib/bootstrap.js';
 
 export function buildRouter() {
   const r = new Router();
   for (const m of [authModule, usersModule, employeesModule, departmentsModule, clientsModule, projectsModule, tasksModule,
     workReportsModule, creativesModule, transportModule, attendanceModule, leaveModule, notificationsModule,
     analyticsModule, settingsModule, filesModule, searchModule]) m(r);
-  r.get('/api/health', () => ({ ok: true, time: new Date().toISOString() }), { public: true });
+  r.get('/api/health', () => ({ ok: true, time: new Date().toISOString(), setup: setupStatus() }), { public: true });
   return r;
 }
 
