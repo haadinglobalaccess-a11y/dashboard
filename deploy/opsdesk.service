@@ -1,0 +1,19 @@
+[Unit]
+Description=Opsdesk company operations platform
+After=network.target
+
+[Service]
+Type=simple
+User=opsdesk
+WorkingDirectory=/home/opsdesk/opsdesk
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/index.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

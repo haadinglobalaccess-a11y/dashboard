@@ -1,0 +1,112 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp, Client, as } from './helpers.js';
+
+let app;
+before(async () => { app = await startApp(); });
+after(async () => { await app.stop(); });
+
+test('rejects wrong password and unknown email with the same message', async () => {
+  const c = new Client(app.base);
+  const a = await c.post('/auth/login', { email: 'admin@northwind.test', password: 'wrong-password-1' });
+  const b = await c.post('/auth/login', { email: 'nobody@northwind.test', password: 'wrong-password-1' });
+  assert.equal(a.status, 401);
+  assert.equal(b.status, 401);
+  assert.equal(a.data.error, b.data.error);
+});
+
+test('login sets an HttpOnly session cookie; /me works; logout ends the session', async () => {
+  const c = new Client(app.base);
+  const res = await c.req('POST', '/auth/login', { email: 'admin@northwind.test', password: 'Demo@12345' }, { raw: true });
+  assert.equal(res.status, 200);
+  const cookie = res.headers.getSetCookie().find(x => x.startsWith('opsdesk_sid='));
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Lax/);
+  c.cookie = cookie.split(';')[0];
+  const me = await c.get('/auth/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.data.user.role, 'super_admin');
+  assert.ok(me.data.csrf);
+  c.csrf = me.data.csrf;
+  assert.equal((await c.post('/auth/logout')).status, 200);
+  assert.equal((await c.get('/auth/me')).status, 401);
+});
+
+test('unauthenticated API access is refused', async () => {
+  const c = new Client(app.base);
+  for (const p of ['/dashboard', '/employees', '/tasks', '/users', '/settings']) assert.equal((await c.get(p)).status, 401, p);
+});
+
+test('state-changing requests require the CSRF token', async () => {
+  const c = await as(app.base, 'admin@northwind.test');
+  const token = c.csrf;
+  c.csrf = null;
+  const r = await c.post('/tasks', { title: 'x' });
+  assert.equal(r.status, 403);
+  c.csrf = 'nope'.padEnd(token.length, 'x');
+  assert.equal((await c.post('/tasks', { title: 'x' })).status, 403);
+});
+
+test('passwords are stored hashed (scrypt), never in plain text', async () => {
+  const row = app.db.get('SELECT password_hash FROM users WHERE email = ?', 'admin@northwind.test');
+  assert.match(row.password_hash, /^scrypt\$/);
+  assert.ok(!row.password_hash.includes('Demo@12345'));
+});
+
+test('account locks after repeated failures', async () => {
+  const c = new Client(app.base);
+  for (let i = 0; i < 8; i++) await c.post('/auth/login', { email: 'usman@northwind.test', password: 'bad-password-9' });
+  const r = await c.post('/auth/login', { email: 'usman@northwind.test', password: 'Demo@12345' });
+  assert.equal(r.status, 423);
+  app.db.run('UPDATE users SET locked_until = NULL, failed_attempts = 0 WHERE email = ?', 'usman@northwind.test');
+});
+
+test('forgot-password answers the same for known and unknown emails', async () => {
+  const c = new Client(app.base);
+  const a = await c.post('/auth/forgot', { email: 'omar@northwind.test' });
+  const b = await c.post('/auth/forgot', { email: 'ghost@northwind.test' });
+  assert.equal(a.status, 200);
+  assert.deepEqual(a.data, b.data);
+});
+
+test('reset token sets a new password once and revokes sessions', async () => {
+  const { createResetToken } = await import('../server/lib/auth.js');
+  const user = app.db.get('SELECT id FROM users WHERE email = ?', 'hina@northwind.test');
+  const old = await as(app.base, 'hina@northwind.test');
+  const token = createResetToken(user.id);
+  const c = new Client(app.base);
+  assert.equal((await c.post('/auth/reset', { token, password: 'short' })).status, 400);
+  const ok = await c.post('/auth/reset', { token, password: 'NewPassw0rd123' });
+  assert.equal(ok.status, 200);
+  assert.equal((await c.post('/auth/reset', { token, password: 'Another123456' })).status, 400, 'token is single-use');
+  assert.equal((await old.get('/auth/me')).status, 401, 'old session revoked');
+  assert.equal((await new Client(app.base).login('hina@northwind.test', 'NewPassw0rd123')).status, 200);
+});
+
+test('admin-created users must change their temporary password before using the app', async () => {
+  const admin = await as(app.base, 'admin@northwind.test');
+  const emp = await admin.post('/employees', { full_name: 'Test Person', department_id: 5, email: 'test.person@northwind.test' });
+  assert.equal(emp.status, 200);
+  const u = await admin.post('/users', { email: 'test.person@northwind.test', role: 'employee', employee_id: emp.data.id });
+  assert.equal(u.status, 200);
+  assert.ok(u.data.temporaryPassword);
+  const c = new Client(app.base);
+  const login = await c.login('test.person@northwind.test', u.data.temporaryPassword);
+  assert.equal(login.data.mustChangePassword, true);
+  assert.equal((await c.get('/tasks')).status, 428);
+  assert.equal((await c.post('/auth/change-password', { current: u.data.temporaryPassword, password: 'MyOwnPassw0rd' })).status, 200);
+  assert.equal((await c.get('/tasks')).status, 200);
+});
+
+test('cannot remove the last active super admin', async () => {
+  const admin = await as(app.base, 'admin@northwind.test');
+  const r = await admin.patch(`/users/${admin.me.user.id}`, { role: 'employee' });
+  assert.equal(r.status, 400);
+});
+
+test('security headers are present', async () => {
+  const res = await fetch(app.base + '/');
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+});

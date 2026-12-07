@@ -1,0 +1,5 @@
+# Replace with your domain. Caddy obtains and renews HTTPS certificates automatically.
+ops.yourcompany.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}

@@ -1,0 +1,21 @@
+{
+  "name": "opsdesk",
+  "version": "1.0.0",
+  "description": "Opsdesk — company management & operations platform for small creative/service teams. Zero runtime dependencies (Node.js 22+ built-ins only).",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "migrate": "node --disable-warning=ExperimentalWarning server/cli.js migrate",
+    "seed": "node --disable-warning=ExperimentalWarning server/cli.js seed",
+    "create-admin": "node --disable-warning=ExperimentalWarning server/cli.js create-admin",
+    "backup": "node --disable-warning=ExperimentalWarning server/cli.js backup",
+    "check": "node scripts/check.js",
+    "lint": "node scripts/check.js --lint-only",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.js"
+  }
+}
