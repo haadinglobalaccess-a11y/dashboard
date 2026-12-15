@@ -13,6 +13,7 @@ import { taskScope } from './tasks.js';
 import { projectScope } from './projects.js';
 import { creativeScope } from './creatives.js';
 import { clientScope } from './clients.js';
+import { ownsPersonal, viewsPersonal } from '../lib/personal.js';
 
 const ALLOWED = {
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
@@ -22,11 +23,12 @@ const ALLOWED = {
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
   'video/mp4': '.mp4', 'audio/mpeg': '.mp3'
 };
-const ENTITIES = ['task', 'project', 'creative', 'client', 'employee'];
+const ENTITIES = ['task', 'project', 'creative', 'client', 'employee', 'personal'];
 
 function canView(actor, entity, id) {
   const check = (sc, table, alias) => !!get(`SELECT ${alias}.id FROM ${table} ${alias} WHERE ${alias}.id = ? AND ${sc.sql}`, id, ...sc.params);
   switch (entity) {
+    case 'personal': return viewsPersonal(actor, id);
     case 'task': return check(taskScope(actor), 'tasks', 't');
     case 'project': return check(projectScope(actor), 'projects', 'p');
     case 'creative': return check(creativeScope(actor, 'cr'), 'creatives', 'cr');
@@ -36,6 +38,7 @@ function canView(actor, entity, id) {
   }
 }
 function canAttach(actor, entity, id) {
+  if (entity === 'personal') return ownsPersonal(actor, id);
   if (!canView(actor, entity, id)) return false;
   if (entity === 'client') return actor.can('clients.manage');
   if (entity === 'employee') return managesEmployee(actor, id);
@@ -69,7 +72,7 @@ export default function (r) {
     }, await ctx.body());
     if (!canAttach(ctx.actor, data.entity, data.entity_id)) throw forbidden();
     const id = insert('attachments', { ...data, kind: 'link', created_by: ctx.actor.id });
-    audit(ctx, 'attachment.added', data.entity, data.entity_id, `Attached link “${data.label}”`);
+    if (data.entity !== 'personal') audit(ctx, 'attachment.added', data.entity, data.entity_id, `Attached link “${data.label}”`);
     return get('SELECT id, kind, label, url, created_at FROM attachments WHERE id = ?', id);
   });
 
@@ -88,7 +91,7 @@ export default function (r) {
     const stored = crypto.randomBytes(16).toString('hex') + ALLOWED[mime];
     fs.writeFileSync(path.join(config.uploadDir, stored), buf);
     const id = insert('attachments', { entity, entity_id: entityId, kind: 'file', label: name, stored_name: stored, mime, size: buf.length, created_by: ctx.actor.id });
-    audit(ctx, 'attachment.uploaded', entity, entityId, `Uploaded file “${name}”`, { size: buf.length, mime });
+    if (entity !== 'personal') audit(ctx, 'attachment.uploaded', entity, entityId, `Uploaded file “${name}”`, { size: buf.length, mime });
     return get('SELECT id, kind, label, mime, size, created_at FROM attachments WHERE id = ?', id);
   });
 
@@ -104,10 +107,11 @@ export default function (r) {
   r.delete('/api/attachments/:id', (ctx) => {
     const a = get('SELECT * FROM attachments WHERE id = ?', +ctx.params.id);
     if (!a || !canView(ctx.actor, a.entity, a.entity_id)) throw notFound();
+    if (a.entity === 'personal' && !ownsPersonal(ctx.actor, a.entity_id)) throw forbidden();
     if (a.created_by !== ctx.actor.id && !ctx.actor.isLead) throw forbidden('Only the uploader or a manager can remove this.');
     run('DELETE FROM attachments WHERE id = ?', a.id);
     if (a.stored_name) fs.rm(path.join(config.uploadDir, path.basename(a.stored_name)), { force: true }, () => {});
-    audit(ctx, 'attachment.removed', a.entity, a.entity_id, `Removed “${a.label}”`);
+    if (a.entity !== 'personal') audit(ctx, 'attachment.removed', a.entity, a.entity_id, `Removed “${a.label}”`);
     return { ok: true };
   });
 }

@@ -27,6 +27,7 @@ const ROUTES = [
   ['/', null],
   ['/dashboard', () => import('./pages/dashboard.js'), { perm: 'analytics.team' }],
   ['/workspace', () => import('./pages/workspace.js')],
+  ['/my-data', () => import('./pages/personal.js')],
   ['/employees', () => import('./pages/employees.js').then(m => ({ default: m.list }))],
   ['/employees/:id', () => import('./pages/employees.js').then(m => ({ default: m.profile }))],
   ['/tasks', () => import('./pages/tasks.js').then(m => ({ default: m.list }))],
@@ -95,7 +96,8 @@ function navModel() {
   return [
     { label: 'Overview', items: [
       lead && { href: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
-      { href: '/workspace', label: 'My Workspace', icon: 'workspace' }
+      { href: '/workspace', label: 'My Workspace', icon: 'workspace' },
+      { href: '/my-data', label: 'My Data & Sharing', icon: 'folder' }
     ] },
     { label: 'Work', items: [
       { href: '/tasks', label: 'Tasks', icon: 'tasks' },
