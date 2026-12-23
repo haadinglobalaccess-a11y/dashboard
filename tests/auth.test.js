@@ -110,3 +110,15 @@ test('security headers are present', async () => {
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
 });
+
+test('a user can change their own sign-in email with their current password', async () => {
+  const c = await as(app.base, 'usman@northwind.test');
+  assert.equal((await c.post('/auth/change-email', { email: 'usman.new@northwind.test', current: 'wrong-password-1' })).status, 400);
+  assert.equal((await c.post('/auth/change-email', { email: 'zain@northwind.test', current: 'Demo@12345' })).status, 400);
+  const ok = await c.post('/auth/change-email', { email: 'usman.new@northwind.test', current: 'Demo@12345' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.email, 'usman.new@northwind.test');
+  assert.equal(ok.data.employee.email, 'usman.new@northwind.test');
+  assert.equal((await new Client(app.base).login('usman@northwind.test')).status, 401);
+  assert.equal((await new Client(app.base).login('usman.new@northwind.test')).status, 200);
+});

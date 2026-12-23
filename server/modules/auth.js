@@ -116,6 +116,19 @@ export default function (r) {
     return { ok: true };
   }, { allowPasswordChange: true });
 
+  r.post('/api/auth/change-email', async (ctx) => {
+    const { current, email } = validate({ current: { type: 'string', required: true, max: 200 }, email: { type: 'email', required: true } }, await ctx.body());
+    const user = get('SELECT email, password_hash FROM users WHERE id = ?', ctx.actor.id);
+    if (!verifyPassword(current, user.password_hash)) throw bad('Current password is incorrect.');
+    if (email.toLowerCase() === user.email.toLowerCase()) throw bad('That is already your email.');
+    if (get('SELECT id FROM users WHERE email = ? AND id != ?', email, ctx.actor.id)) throw bad('That email is already used by another account.');
+    update('users', ctx.actor.id, { email });
+    if (ctx.actor.employeeId) update('employees', ctx.actor.employeeId, { email });
+    audit(ctx, 'auth.email_changed', 'user', ctx.actor.id, `Changed sign-in email from ${user.email} to ${email}`);
+    ctx.actor.email = email;
+    return mePayload(ctx);
+  });
+
   r.patch('/api/auth/profile', async (ctx) => {
     const data = validate({
       phone: { type: 'string', max: 40 },

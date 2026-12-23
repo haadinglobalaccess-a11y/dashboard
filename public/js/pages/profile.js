@@ -27,6 +27,10 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
             <div class="field"><label for="c_new">New password</label><input class="input" id="c_new" name="password" type="password" autocomplete="new-password" required><span class="hint">At least 10 characters with letters and numbers. Other devices will be signed out.</span></div>
             <div class="field"><label for="c_new2">Confirm new password</label><input class="input" id="c_new2" name="confirm" type="password" autocomplete="new-password" required></div>
             <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Update password</button></div></div></form>
+          <form class="card" data-email novalidate><div class="card-head"><h2>Change sign-in email</h2></div><div class="card-body stack">
+            <div class="field"><label for="m_new">New email</label><input class="input" id="m_new" name="email" type="email" autocomplete="email" required placeholder="${me.user.email}"><span class="hint">You will use this email to sign in from now on.</span></div>
+            <div class="field"><label for="m_cur">Current password</label><input class="input" id="m_cur" name="current" type="password" autocomplete="current-password" required></div>
+            <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Update email</button></div></div></form>
           <div class="card"><div class="card-head"><div><h2>Signed-in devices</h2><div class="sub">Sessions expire automatically after inactivity</div></div>${sessions.length > 1 ? h`<button class="btn sm" data-others>Sign out others</button>` : ''}</div><div class="card-body flush"><div class="list">
             ${sessions.map(s => h`<div class="list-item"><span class="kind-ico">${ic(/Phone/.test(device(s.user_agent)) ? 'phone' : 'monitor')}</span><div class="grow" style="min-width:0"><div class="main-t">${device(s.user_agent)} ${s.current ? h`<span class="badge good plain">This device</span>` : ''}</div><div class="meta">${s.ip || ''} · active ${fmt.ago(s.last_seen_at)} · signed in ${fmt.date(s.created_at)}</div></div>${s.current ? '' : h`<button class="btn sm ghost" data-revoke="${s.id}">Sign out</button>`}</div>`)}
           </div></div></div>
@@ -42,6 +46,11 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
     e.preventDefault();
     if (f.password.value !== f.confirm.value) return toast('The new passwords don’t match', 'bad');
     try { await post('/auth/change-password', { current: f.current.value, password: f.password.value }); toast('Password updated'); f.reset(); load(); }
+    catch (err) { toastError(err); }
+  });
+  on(el, 'submit', '[data-email]', async (e, f) => {
+    e.preventDefault();
+    try { const r = await post('/auth/change-email', { email: f.email.value.trim(), current: f.current.value }); Object.assign(me, r); toast('Email updated'); await refreshMe(); load(); }
     catch (err) { toastError(err); }
   });
   on(el, 'click', '[data-theme]', async (e, b) => {
