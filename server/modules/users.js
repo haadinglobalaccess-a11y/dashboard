@@ -14,7 +14,8 @@ const schema = {
   employee_id: { type: 'id', label: 'Employee' },
   status: { type: 'enum', values: ['active', 'disabled'] },
   department_ids: { type: 'ids', label: 'Managed departments' },
-  password: { type: 'string', max: 200 }
+  password: { type: 'string', max: 200 },
+  full_name: { type: 'string', max: 120, label: 'Name' }
 };
 
 function loadUser(id) {
@@ -118,7 +119,11 @@ export default function (r) {
     }
     if (data.email && data.email !== before.email && get('SELECT id FROM users WHERE email = ? AND id != ?', data.email, id)) throw bad('Email already in use.');
     if ('employee_id' in data && data.employee_id && get('SELECT id FROM users WHERE employee_id = ? AND id != ?', data.employee_id, id)) throw bad('That employee already has a login.');
+    const newName = 'full_name' in data ? String(data.full_name || '').trim() : null;
+    if ('full_name' in data && !newName) throw bad('Name cannot be empty.');
     tx(() => {
+      const empId = 'employee_id' in data ? data.employee_id : before.employee_id;
+      if (newName && empId) update('employees', empId, { full_name: newName });
       const f = {};
       for (const k of ['email', 'role', 'status', 'employee_id']) if (k in data) f[k] = data[k];
       update('users', id, f);
@@ -128,6 +133,7 @@ export default function (r) {
     });
     const after = loadUser(id);
     audit(ctx, 'user.updated', 'user', id, `Updated login ${after.email}`, {
+      name: before.full_name !== after.full_name ? { from: before.full_name, to: after.full_name } : undefined,
       role: before.role !== after.role ? { from: before.role, to: after.role } : undefined,
       status: before.status !== after.status ? { from: before.status, to: after.status } : undefined,
       departments: JSON.stringify(before.department_ids) !== JSON.stringify(after.department_ids) ? { from: before.department_ids, to: after.department_ids } : undefined

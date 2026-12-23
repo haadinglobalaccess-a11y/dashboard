@@ -143,3 +143,17 @@ test('admin can create logins for several employees with one starting password',
   const emp = await as(app.base, 'omar@northwind.test');
   assert.equal((await emp.post('/users/bulk', { password: 'Starter2026x', items: [] })).status, 403);
 });
+
+test('a user can set their own display name, and an admin can set anyone\'s', async () => {
+  const emp = await as(app.base, 'mehwish@northwind.test');
+  assert.equal((await emp.patch('/auth/profile', { full_name: '   ' })).status, 400);
+  const r = await emp.patch('/auth/profile', { full_name: 'Mehwish I.' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.employee.full_name, 'Mehwish I.');
+  const admin = await as(app.base, 'admin@northwind.test');
+  const u = (await admin.get('/users?q=mehwish')).data.rows[0];
+  const p = await admin.patch(`/users/${u.id}`, { full_name: 'Mehwish Iqbal' });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.full_name, 'Mehwish Iqbal');
+  assert.equal((await emp.get('/auth/me')).data.employee.full_name, 'Mehwish Iqbal');
+});

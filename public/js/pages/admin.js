@@ -29,6 +29,7 @@ async function userForm(existing) {
     fields: [
       { name: 'employee_id', label: 'Employee', type: 'select', options: emps.rows.filter(e => !taken.has(e.id)).map(e => ({ value: e.id, label: `${e.full_name} — ${e.department_name || ''}` })), placeholder: 'Select employee', full: true,
         onChange: (v, form) => { const e = emps.rows.find(x => String(x.id) === v); if (e?.email && !form.elements.email.value) form.elements.email.value = e.email; } },
+      ...(existing?.employee_id ? [{ name: 'full_name', label: 'Name (shown on their dashboard)', type: 'text', required: true, full: true }] : []),
       { name: 'email', label: 'Sign-in email', type: 'email', required: true },
       { name: 'role', label: 'Role', type: 'select', options: ROLES, required: true },
       { name: 'status', label: 'Status', type: 'select', options: options(STATUS.user), required: true },

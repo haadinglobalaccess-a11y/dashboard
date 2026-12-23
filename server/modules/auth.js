@@ -131,12 +131,18 @@ export default function (r) {
 
   r.patch('/api/auth/profile', async (ctx) => {
     const data = validate({
+      full_name: { type: 'string', max: 120, label: 'Name' },
       phone: { type: 'string', max: 40 },
       photo_url: { type: 'url' },
       theme: { type: 'enum', values: ['light', 'dark', 'system'] }
     }, await ctx.body(), { partial: true });
     if (data.theme) update('users', ctx.actor.id, { theme: data.theme });
     const empFields = {};
+    if ('full_name' in data) {
+      const name = String(data.full_name || '').trim();
+      if (!name) throw bad('Name cannot be empty.');
+      empFields.full_name = name;
+    }
     if ('phone' in data) empFields.phone = data.phone;
     if ('photo_url' in data) empFields.photo_url = data.photo_url;
     if (Object.keys(empFields).length && ctx.actor.employeeId) {
