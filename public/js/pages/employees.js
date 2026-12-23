@@ -5,6 +5,9 @@ import {
 } from '../ui.js';
 import { attachmentsCard, historyList } from './shared.js';
 
+/** Main department, then any additional ones: "Graphic Designers + Video Editors". */
+const deptNames = (e) => [e.department_name, ...(e.extra_department_names || [])].filter(Boolean).join(' + ');
+
 const EMP_TYPES = [['full_time', 'Full-time'], ['part_time', 'Part-time'], ['contract', 'Contract'], ['intern', 'Intern'], ['freelance', 'Freelance']].map(([value, label]) => ({ value, label }));
 const typeLabel = (v) => EMP_TYPES.find(t => t.value === v)?.label || v;
 
@@ -21,7 +24,9 @@ export async function openEmployeeForm(existing, me) {
       { name: 'designation', label: 'Designation', placeholder: 'e.g. Video Editor' },
       { name: 'email', label: 'Email', type: 'email' },
       { name: 'phone', label: 'Phone', type: 'tel' },
-      { name: 'department_id', label: 'Department', type: 'select', options: opt(depts), required: true },
+      { name: 'department_id', label: 'Main department', type: 'select', options: opt(depts), required: true },
+      { name: 'extra_department_ids', label: 'Additional departments', type: 'multi', full: true, hint: 'Optional: other departments this person also works in. Their managers can see and assign their work too.',
+        options: opt(lk.departments.filter(d => depts.some(x => x.id === d.id) || existing?.extra_department_ids?.includes(d.id))) },
       { name: 'manager_id', label: 'Reporting manager', type: 'select', options: opt(lk.employees.filter(e => e.id !== existing?.id)), placeholder: 'None' },
       { name: 'joining_date', label: 'Joining date', type: 'date' },
       { name: 'employment_type', label: 'Employment type', type: 'select', options: EMP_TYPES, required: true },
@@ -57,7 +62,7 @@ export async function list({ el, me, can, setCrumbs, navigate, query }) {
     columns: [
       { label: 'Name', sort: 'name', render: (e) => person(e.full_name, e.photo_url, { sub: e.designation, size: '' }) },
       { label: 'ID', sort: 'code', hideSm: true, render: (e) => h`<span class="mono">${e.code}</span>` },
-      { label: 'Department', sort: 'department', render: (e) => e.department_name || '—' },
+      { label: 'Department', sort: 'department', render: (e) => deptNames(e) || '—' },
       { label: 'Contact', hideSm: true, render: (e) => h`<div class="small truncate" style="max-width:220px">${e.email || '—'}</div><div class="xs muted">${e.phone || ''}</div>` },
       { label: 'Type', hideSm: true, render: (e) => e._limited ? h`<span class="muted">—</span>` : typeLabel(e.employment_type) },
       { label: 'Status', sort: 'status', render: (e) => badge('employee', e.status) }
@@ -82,7 +87,7 @@ export async function profile({ el, params, me, setCrumbs, navigate, query }) {
     return h`<div class="card" style="margin-bottom:16px"><div class="card-body row wrap gap-16" style="align-items:center">
       ${avatar(e.full_name, e.photo_url, 'xl')}
       <div class="grow" style="min-width:200px"><div class="row wrap"><h1>${e.full_name}</h1>${badge('employee', e.status)}</div>
-        <div class="muted mt-4">${e.designation || '—'} · ${e.department_name || 'No department'}${e.code ? h` · <span class="mono">${e.code}</span>` : ''}</div>
+        <div class="muted mt-4">${e.designation || '—'} · ${deptNames(e) || 'No department'}${e.code ? h` · <span class="mono">${e.code}</span>` : ''}</div>
         <div class="row wrap gap-16 mt-8 small">${e.email ? h`<a href="mailto:${e.email}" class="row gap-4">${ic('mail')}${e.email}</a>` : ''}${e.phone ? h`<a href="tel:${e.phone}" class="row gap-4">${ic('phone')}${e.phone}</a>` : ''}${e.drive_url ? linkOut(e.drive_url, 'Drive folder') : ''}</div></div>
       <div class="page-actions">${e._canEdit ? h`<button class="btn" data-edit>${ic('edit')} Edit</button>${e.status !== 'inactive' && e.id !== me.employee?.id ? h`<button class="btn danger" data-deactivate>Deactivate</button>` : e.status === 'inactive' ? h`<button class="btn" data-reactivate>Reactivate</button>` : ''}` : ''}</div>
     </div></div>`;
@@ -114,7 +119,7 @@ export async function profile({ el, params, me, setCrumbs, navigate, query }) {
         ${d.trips.length ? h`<div class="card"><div class="card-head"><h2>Recent trips</h2></div><div class="card-body flush"><div class="list">${d.trips.slice(0, 6).map(t => h`<a class="list-item" href="/transport/trips/${t.id}" data-link><div class="grow truncate main-t">${t.pickup} → ${t.destination}</div><span class="small muted">${fmt.date(t.date)}</span>${badge('trip', t.status)}</a>`)}</div></div></div>` : ''}
       </div><div class="stack gap-16">
         <div class="card"><div class="card-head"><h2>Employment</h2></div><div class="card-body"><dl class="props">
-          <dt>Employee ID</dt><dd class="mono">${e.code}</dd><dt>Department</dt><dd>${e.department_name || '—'}</dd><dt>Designation</dt><dd>${e.designation || '—'}</dd>
+          <dt>Employee ID</dt><dd class="mono">${e.code}</dd><dt>Department${e.extra_department_names?.length ? 's' : ''}</dt><dd>${deptNames(e) || '—'}</dd><dt>Designation</dt><dd>${e.designation || '—'}</dd>
           <dt>Reports to</dt><dd>${e.manager_id ? h`<a href="/employees/${e.manager_id}">${e.manager_name}</a>` : '—'}</dd><dt>Joined</dt><dd>${fmt.date(e.joining_date)}</dd><dt>Type</dt><dd>${typeLabel(e.employment_type)}</dd>
           ${'salary' in e ? h`<dt>Salary</dt><dd>${fmt.money(e.salary, me.company.currency)} <span class="xs muted">/ month</span></dd>` : ''}
           <dt>Login</dt><dd>${e.user_id ? h`<span class="badge good">Has login</span>` : h`<span class="badge">No login</span>`}</dd>

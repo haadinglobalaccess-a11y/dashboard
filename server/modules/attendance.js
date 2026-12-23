@@ -83,7 +83,7 @@ export default function (r) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('date') || '') ? ctx.query.get('date') : today();
     const sc = empScope(ctx.actor, 'e.id');
     const where = ["e.status != 'inactive'", sc.sql], params = [...sc.params];
-    if (ctx.query.get('department_id')) { where.push('e.department_id = ?'); params.push(+ctx.query.get('department_id')); }
+    if (ctx.query.get('department_id')) { where.push('(e.department_id = ? OR e.id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?))'); params.push(+ctx.query.get('department_id'), +ctx.query.get('department_id')); }
     const s = getSettings();
     const rows = all(`SELECT e.id AS employee_id, e.full_name, e.photo_url, e.designation, d.name AS department_name, a.id, a.check_in, a.check_out, a.minutes, a.status AS rec_status, a.note, a.source
         FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN attendance a ON a.employee_id = e.id AND a.date = ?
@@ -101,7 +101,7 @@ export default function (r) {
     const sc = empScope(ctx.actor, 'e.id');
     const where = ["e.status != 'inactive'", sc.sql], params = [...sc.params];
     if (ctx.query.get('employee_id')) { where.push('e.id = ?'); params.push(+ctx.query.get('employee_id')); }
-    if (ctx.query.get('department_id')) { where.push('e.department_id = ?'); params.push(+ctx.query.get('department_id')); }
+    if (ctx.query.get('department_id')) { where.push('(e.department_id = ? OR e.id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?))'); params.push(+ctx.query.get('department_id'), +ctx.query.get('department_id')); }
     const emps = all(`SELECT e.id, e.full_name, e.photo_url, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE ${where.join(' AND ')} ORDER BY e.full_name`, ...params);
     const s = getSettings();
     const days = [];

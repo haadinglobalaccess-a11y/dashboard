@@ -124,3 +124,25 @@ test('input validation rejects bad data with field errors', async () => {
   const s = await admin.post('/projects', { name: 'x', department_id: 1, drive_url: 'javascript:alert(1)' });
   assert.equal(s.status, 400);
 });
+
+test('an employee can belong to more than one department; managers of each see them', async () => {
+  const admin = await as(app.base, 'admin@northwind.test');
+  const sara = await as(app.base, 'sara@northwind.test'); // Department Manager, Video Editors
+  const deps = (await admin.get('/departments')).data;
+  const D = Object.fromEntries((deps.rows || deps).map(d => [d.slug, d.id]));
+  const zain = (await admin.get('/employees?q=zain')).data.rows[0]; // Graphic Designers
+  assert.equal((await sara.get(`/employees/${zain.id}`)).data.employee._limited, true);
+
+  const r = await admin.patch(`/employees/${zain.id}`, { extra_department_ids: [D['video-editors'], D['graphic-designers']] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.extra_department_ids, [D['video-editors']]); // main department is not stored twice
+  assert.deepEqual(r.data.extra_department_names, ['Video Editors']);
+  assert.ok(!(await sara.get(`/employees/${zain.id}`)).data.employee._limited);
+  assert.ok((await admin.get(`/employees?department_id=${D['video-editors']}`)).data.rows.some(e => e.id === zain.id));
+
+  const omar = await as(app.base, 'omar@northwind.test');
+  assert.equal((await omar.patch(`/employees/${zain.id}`, { extra_department_ids: [] })).status, 403);
+
+  assert.equal((await admin.patch(`/employees/${zain.id}`, { extra_department_ids: [] })).status, 200);
+  assert.equal((await sara.get(`/employees/${zain.id}`)).data.employee._limited, true);
+});

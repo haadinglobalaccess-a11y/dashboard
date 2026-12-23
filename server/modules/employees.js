@@ -2,7 +2,7 @@ import { all, get, run, insert, update, nextCode, tx, today, addDays } from '../
 import { bad, notFound, forbidden } from '../lib/http.js';
 import { validate, pageParams, sortClause } from '../lib/validate.js';
 import { audit, diff, history } from '../lib/audit.js';
-import { managesEmployee, managesDepartment } from '../lib/rbac.js';
+import { managesEmployee, managesDepartment, employeeDeptIds } from '../lib/rbac.js';
 import { revokeUserSessions } from '../lib/auth.js';
 import { employeeMetrics, METRIC_DEFINITIONS, defaultRange } from '../lib/metrics.js';
 
@@ -14,6 +14,7 @@ const schema = {
   email: { type: 'email' },
   phone: { type: 'string', max: 40 },
   department_id: { type: 'id', required: true, label: 'Department' },
+  extra_department_ids: { type: 'ids', label: 'Additional departments' },
   designation: { type: 'string', max: 100 },
   joining_date: { type: 'date', label: 'Joining date' },
   employment_type: { type: 'enum', values: EMPLOYMENT_TYPES, label: 'Employment type' },
@@ -24,11 +25,12 @@ const schema = {
   notes: { type: 'text', max: 3000 }
 };
 
-const PUBLIC_FIELDS = ['id', 'code', 'full_name', 'photo_url', 'email', 'phone', 'department_id', 'department_name', 'designation', 'status'];
+const PUBLIC_FIELDS = ['id', 'code', 'full_name', 'photo_url', 'email', 'phone', 'department_id', 'department_name', 'extra_department_ids', 'extra_department_names', 'designation', 'status'];
 
 /** Shape an employee row for a viewer — confidential fields only for managers/self/admin. */
 export function shapeEmployee(actor, e) {
   if (!e) return e;
+  e = withExtraDepartments(e);
   const isSelf = actor.employeeId === e.id;
   const manages = managesEmployee(actor, e.id);
   if (!isSelf && !manages) {
@@ -49,13 +51,32 @@ const BASE = `SELECT e.*, d.name AS department_name, m.full_name AS manager_name
   (SELECT u.role FROM users u WHERE u.employee_id = e.id) AS user_role
   FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.manager_id`;
 
+/** Adds the employee's additional departments (ids + names) to a row. */
+function withExtraDepartments(e) {
+  const extra = all(`SELECT d.id, d.name FROM employee_departments ed JOIN departments d ON d.id = ed.department_id
+                     WHERE ed.employee_id = ? AND d.id IS NOT ? ORDER BY d.name`, e.id, e.department_id ?? null);
+  return { ...e, extra_department_ids: extra.map(d => d.id), extra_department_names: extra.map(d => d.name) };
+}
+
+/** Replace an employee's additional departments. The main department is never stored twice. */
+function setExtraDepartments(actor, employeeId, mainDeptId, ids, previous = []) {
+  const want = [...new Set((ids || []).map(Number))].filter(d => d !== mainDeptId);
+  for (const d of want) {
+    if (!get('SELECT id FROM departments WHERE id = ?', d)) throw bad('Unknown department.');
+    if (!previous.includes(d) && !managesDepartment(actor, d)) throw forbidden('You can only add employees to departments you manage.');
+  }
+  for (const d of previous) if (!want.includes(d) && !managesDepartment(actor, d)) throw forbidden('You can only remove departments you manage.');
+  run('DELETE FROM employee_departments WHERE employee_id = ?', employeeId);
+  for (const d of want) run('INSERT INTO employee_departments (employee_id, department_id) VALUES (?, ?)', employeeId, d);
+}
+
 export default function (r) {
   r.get('/api/employees', (ctx) => {
     const q = ctx.query;
     const { size, offset, page } = pageParams(q);
     const where = ['1=1'], params = [];
     if (q.get('q')) { where.push('(e.full_name LIKE ? OR e.email LIKE ? OR e.code LIKE ? OR e.designation LIKE ?)'); const s = `%${q.get('q')}%`; params.push(s, s, s, s); }
-    if (q.get('department_id')) { where.push('e.department_id = ?'); params.push(+q.get('department_id')); }
+    if (q.get('department_id')) { where.push('(e.department_id = ? OR e.id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?))'); params.push(+q.get('department_id'), +q.get('department_id')); }
     if (q.get('status')) { where.push('e.status = ?'); params.push(q.get('status')); } else if (q.get('include_inactive') !== '1') { where.push("e.status != 'inactive'"); }
     if (q.get('employment_type')) { where.push('e.employment_type = ?'); params.push(q.get('employment_type')); }
     const w = where.join(' AND ');
@@ -98,8 +119,13 @@ export default function (r) {
     if (!managesDepartment(ctx.actor, data.department_id)) throw forbidden('You can only add employees to departments you manage.');
     if (!ctx.actor.canSeeSalary()) delete data.salary;
     if (data.email && get('SELECT id FROM employees WHERE email = ?', data.email)) throw bad('An employee with this email already exists.');
-    const id = insert('employees', { ...data, code: nextCode('EMP'), employment_type: data.employment_type || 'full_time', status: data.status || 'active' });
-    audit(ctx, 'employee.created', 'employee', id, `Added employee ${data.full_name}`);
+    const { extra_department_ids: extra, ...fields } = data;
+    const id = tx(() => {
+      const eid = insert('employees', { ...fields, code: nextCode('EMP'), employment_type: fields.employment_type || 'full_time', status: fields.status || 'active' });
+      if (extra?.length) setExtraDepartments(ctx.actor, eid, fields.department_id, extra);
+      return eid;
+    });
+    audit(ctx, 'employee.created', 'employee', id, `Added employee ${data.full_name}`, extra?.length ? { extra_departments: extra } : undefined);
     return shapeEmployee(ctx.actor, get(`${BASE} WHERE e.id = ?`, id));
   });
 
@@ -114,15 +140,23 @@ export default function (r) {
     if (!ctx.actor.canSeeSalary()) delete data.salary;
     if (data.manager_id === id) throw bad('An employee cannot report to themself.');
     if (data.email && get('SELECT id FROM employees WHERE email = ? AND id != ?', data.email, id)) throw bad('Another employee uses this email.');
+    const { extra_department_ids: extra, ...fields } = data;
+    const prevExtra = employeeDeptIds(id).filter(d => d !== before.department_id);
     tx(() => {
-      update('employees', id, data);
+      if (Object.keys(fields).length) update('employees', id, fields);
+      const mainDept = fields.department_id ?? before.department_id;
+      if (extra !== undefined) setExtraDepartments(ctx.actor, id, mainDept, extra, prevExtra);
+      else if (fields.department_id) run('DELETE FROM employee_departments WHERE employee_id = ? AND department_id = ?', id, mainDept);
       if (data.status === 'inactive') {
         const u = get('SELECT id FROM users WHERE employee_id = ?', id);
         if (u) { run("UPDATE users SET status = 'disabled' WHERE id = ?", u.id); revokeUserSessions(u.id); }
       }
     });
+    const nowExtra = employeeDeptIds(id).filter(d => d !== (fields.department_id ?? before.department_id));
+    const changes = diff(before, fields);
+    if (JSON.stringify([...prevExtra].sort()) !== JSON.stringify([...nowExtra].sort())) changes.extra_departments = { from: prevExtra, to: nowExtra };
     audit(ctx, data.status === 'inactive' && before.status !== 'inactive' ? 'employee.deactivated' : 'employee.updated', 'employee', id,
-      data.status === 'inactive' && before.status !== 'inactive' ? `Deactivated ${before.full_name}` : `Updated ${before.full_name}`, diff(before, data));
+      data.status === 'inactive' && before.status !== 'inactive' ? `Deactivated ${before.full_name}` : `Updated ${before.full_name}`, changes);
     return shapeEmployee(ctx.actor, get(`${BASE} WHERE e.id = ?`, id));
   });
 }

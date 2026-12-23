@@ -37,8 +37,9 @@ export function creativeScope(actor, alias = 'cr') {
   if (actor.isLead) {
     const m = actor.deptIds.map(() => '?').join(',') || 'NULL';
     return {
-      sql: `(${alias}.assignee_id = ? OR ${alias}.created_by = ? OR ${alias}.reviewer_id = ? OR ${alias}.assignee_id IN (SELECT id FROM employees WHERE department_id IN (${m})) OR ${alias}.project_id IN (SELECT id FROM projects WHERE department_id IN (${m})))`,
-      params: [me, actor.id, actor.id, ...actor.deptIds, ...actor.deptIds]
+      sql: `(${alias}.assignee_id = ? OR ${alias}.created_by = ? OR ${alias}.reviewer_id = ? OR ${alias}.assignee_id IN (SELECT id FROM employees WHERE department_id IN (${m})) OR ${alias}.project_id IN (SELECT id FROM projects WHERE department_id IN (${m}))
+            OR ${alias}.assignee_id IN (SELECT employee_id FROM employee_departments WHERE department_id IN (${m})))`,
+      params: [me, actor.id, actor.id, ...actor.deptIds, ...actor.deptIds, ...actor.deptIds]
     };
   }
   return { sql: `${alias}.assignee_id = ?`, params: [me] };

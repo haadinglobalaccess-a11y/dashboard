@@ -21,7 +21,7 @@ const nameTaken = (name, exceptId = 0) => !!get('SELECT id FROM departments WHER
 export default function (r) {
   // Department names are not confidential: everyone can list them (used in filters and forms).
   r.get('/api/departments', () => all(`SELECT d.*, e.full_name AS head_name,
-      (SELECT COUNT(*) FROM employees x WHERE x.department_id = d.id AND x.status = 'active') AS employee_count
+      (SELECT COUNT(*) FROM employees x WHERE x.status = 'active' AND (x.department_id = d.id OR x.id IN (SELECT employee_id FROM employee_departments WHERE department_id = d.id))) AS employee_count
       FROM departments d LEFT JOIN employees e ON e.id = d.head_id ORDER BY d.id`));
 
   r.post('/api/departments', async (ctx) => {

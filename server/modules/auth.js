@@ -1,4 +1,4 @@
-import { get, run, update, getSettings } from '../db.js';
+import { get, all, run, update, getSettings } from '../db.js';
 import { config } from '../config.js';
 import { HttpError, bad } from '../lib/http.js';
 import {
@@ -21,7 +21,11 @@ export function mePayload(ctx) {
   const unread = get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', a.id).n;
   const u = get('SELECT theme, must_change_password, last_login_at FROM users WHERE id = ?', a.id);
   const emp = a.employeeId ? get(`SELECT e.*, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?`, a.employeeId) : null;
-  if (emp) delete emp.salary;
+  if (emp) {
+    delete emp.salary;
+    emp.extra_department_names = all(`SELECT d.name FROM employee_departments ed JOIN departments d ON d.id = ed.department_id
+                                      WHERE ed.employee_id = ? AND d.id IS NOT ? ORDER BY d.name`, emp.id, emp.department_id ?? null).map(r => r.name);
+  }
   return {
     user: { id: a.id, email: a.email, role: a.role, roleLabel: ROLE_LABEL[a.role], theme: u.theme, mustChangePassword: !!u.must_change_password, lastLoginAt: u.last_login_at },
     employee: emp,

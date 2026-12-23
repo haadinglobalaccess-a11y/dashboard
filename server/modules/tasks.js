@@ -31,8 +31,9 @@ export function taskScope(actor, alias = 't') {
   if (actor.isLead) {
     const m = actor.deptIds.map(() => '?').join(',') || 'NULL';
     return {
-      sql: `(${mine} OR ${alias}.created_by = ? OR ${alias}.department_id IN (${m}) OR ${alias}.id IN (SELECT ta.task_id FROM task_assignees ta JOIN employees e ON e.id = ta.employee_id WHERE e.department_id IN (${m})))`,
-      params: [me, actor.id, ...actor.deptIds, ...actor.deptIds]
+      sql: `(${mine} OR ${alias}.created_by = ? OR ${alias}.department_id IN (${m}) OR ${alias}.id IN (SELECT ta.task_id FROM task_assignees ta JOIN employees e ON e.id = ta.employee_id WHERE e.department_id IN (${m}))
+            OR ${alias}.id IN (SELECT ta.task_id FROM task_assignees ta JOIN employee_departments ed ON ed.employee_id = ta.employee_id WHERE ed.department_id IN (${m})))`,
+      params: [me, actor.id, ...actor.deptIds, ...actor.deptIds, ...actor.deptIds]
     };
   }
   return { sql: mine, params: [me] };

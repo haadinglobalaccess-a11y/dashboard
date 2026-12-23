@@ -238,12 +238,12 @@ function runReport(actor, type, from, to) {
           const x = get(`SELECT SUM(t.status = 'completed' AND date(t.completed_at) BETWEEN ? AND ?) AS completed,
               SUM(t.status = 'completed' AND date(t.completed_at) BETWEEN ? AND ? AND (t.deadline IS NULL OR date(t.completed_at) <= t.deadline)) AS on_time,
               SUM(t.status != 'completed') AS open, SUM(t.status != 'completed' AND t.deadline < ?) AS overdue FROM tasks t WHERE t.department_id = ?`, from, to, from, to, t0, d.id);
-          const staff = all("SELECT id FROM employees WHERE department_id = ? AND status = 'active'", d.id);
+          const staff = all("SELECT id FROM employees WHERE status = 'active' AND (department_id = ? OR id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?))", d.id, d.id);
           let att = 0, sched = 0;
           for (const s of staff) { const m = employeeMetrics(s.id, from, to); att += m.days_attended; sched += m.scheduled_days; }
           return {
             department: d.department, headcount: staff.length, completed: x.completed || 0, on_time_rate: pct(x.on_time || 0, x.completed || 0), open: x.open || 0, overdue: x.overdue || 0,
-            creatives: get(`SELECT COUNT(*) AS n FROM creative_submissions s JOIN creatives cr ON cr.id = s.creative_id JOIN employees e ON e.id = cr.assignee_id WHERE e.department_id = ? AND s.decision = 'approved' AND date(s.decided_at) BETWEEN ? AND ?`, d.id, from, to).n,
+            creatives: get(`SELECT COUNT(*) AS n FROM creative_submissions s JOIN creatives cr ON cr.id = s.creative_id JOIN employees e ON e.id = cr.assignee_id WHERE (e.department_id = ? OR e.id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?)) AND s.decision = 'approved' AND date(s.decided_at) BETWEEN ? AND ?`, d.id, d.id, from, to).n,
             reports: get('SELECT COUNT(*) AS n FROM work_reports WHERE department_id = ? AND date BETWEEN ? AND ?', d.id, from, to).n,
             attendance_rate: sched ? Math.min(100, pct(att, sched)) : null
           };

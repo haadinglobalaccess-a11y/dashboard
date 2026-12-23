@@ -34,7 +34,7 @@ export function buildActor(user) {
   else if (user.role === 'manager') deptIds = all('SELECT department_id FROM user_departments WHERE user_id = ?', user.id).map(r => r.department_id);
   else if (user.role === 'dept_manager') {
     deptIds = all('SELECT department_id FROM user_departments WHERE user_id = ?', user.id).map(r => r.department_id);
-    if (emp?.department_id && !deptIds.includes(emp.department_id)) deptIds.push(emp.department_id);
+    for (const d of emp ? employeeDeptIds(emp.id) : []) if (!deptIds.includes(d)) deptIds.push(d);
   }
   const actor = {
     id: user.id,
@@ -57,6 +57,25 @@ export function buildActor(user) {
 
 const marks = (n) => Array(n).fill('?').join(',') || 'NULL';
 
+/** Every department an employee belongs to: their main one first, then any additional ones. */
+export function employeeDeptIds(employeeId) {
+  const e = get('SELECT department_id FROM employees WHERE id = ?', employeeId);
+  const ids = e?.department_id ? [e.department_id] : [];
+  for (const r of all('SELECT department_id FROM employee_departments WHERE employee_id = ? ORDER BY department_id', employeeId)) {
+    if (!ids.includes(r.department_id)) ids.push(r.department_id);
+  }
+  return ids;
+}
+
+/** SQL condition: the employee-id column is someone in (main or additional) one of these departments. */
+export function empInDepts(col, deptIds) {
+  const m = marks(deptIds.length);
+  return {
+    sql: `(${col} IN (SELECT id FROM employees WHERE department_id IN (${m})) OR ${col} IN (SELECT employee_id FROM employee_departments WHERE department_id IN (${m})))`,
+    params: [...deptIds, ...deptIds]
+  };
+}
+
 /**
  * SQL condition limiting an employee-id column to people the actor may see in a
  * management capacity: everyone (admin), their departments (managers), or only themself.
@@ -64,10 +83,8 @@ const marks = (n) => Array(n).fill('?').join(',') || 'NULL';
 export function empScope(actor, col) {
   if (actor.isAdmin) return { sql: '1=1', params: [] };
   if (actor.isLead) {
-    return {
-      sql: `(${col} IN (SELECT id FROM employees WHERE department_id IN (${marks(actor.deptIds.length)})) OR ${col} = ?)`,
-      params: [...actor.deptIds, actor.employeeId ?? -1]
-    };
+    const inD = empInDepts(col, actor.deptIds);
+    return { sql: `(${inD.sql} OR ${col} = ?)`, params: [...inD.params, actor.employeeId ?? -1] };
   }
   return { sql: `${col} = ?`, params: [actor.employeeId ?? -1] };
 }
@@ -82,8 +99,7 @@ export function deptScope(actor, col) {
 export function managesEmployee(actor, employeeId) {
   if (actor.isAdmin) return true;
   if (!actor.isLead || !employeeId) return false;
-  const e = get('SELECT department_id FROM employees WHERE id = ?', employeeId);
-  return !!e && actor.deptIds.includes(e.department_id);
+  return employeeDeptIds(employeeId).some(d => actor.deptIds.includes(d));
 }
 
 export function managesDepartment(actor, deptId) {
@@ -95,12 +111,13 @@ export function managesDepartment(actor, deptId) {
 export function managersOfEmployee(employeeId) {
   const e = get('SELECT department_id, manager_id FROM employees WHERE id = ?', employeeId);
   const ids = new Set(all("SELECT id FROM users WHERE role = 'super_admin' AND status = 'active'").map(r => r.id));
-  if (e?.department_id) {
+  for (const dept of e ? employeeDeptIds(employeeId) : []) {
     for (const r of all(`SELECT u.id FROM users u LEFT JOIN employees em ON em.id = u.employee_id
         WHERE u.status = 'active' AND (
           (u.role = 'manager' AND u.id IN (SELECT user_id FROM user_departments WHERE department_id = ?)) OR
-          (u.role = 'dept_manager' AND (em.department_id = ? OR u.id IN (SELECT user_id FROM user_departments WHERE department_id = ?))))`,
-      e.department_id, e.department_id, e.department_id)) ids.add(r.id);
+          (u.role = 'dept_manager' AND (em.department_id = ? OR em.id IN (SELECT employee_id FROM employee_departments WHERE department_id = ?)
+            OR u.id IN (SELECT user_id FROM user_departments WHERE department_id = ?))))`,
+      dept, dept, dept, dept)) ids.add(r.id);
   }
   if (e?.manager_id) {
     const m = get("SELECT id FROM users WHERE employee_id = ? AND status = 'active'", e.manager_id);

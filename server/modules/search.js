@@ -31,9 +31,9 @@ export default function (r) {
     const assignable = a.isAdmin ? { sql: '1=1', params: [] } : a.isLead ? empScope(a, 'e.id') : { sql: 'e.id = ?', params: [a.employeeId ?? -1] };
     return {
       departments: all('SELECT id, name FROM departments ORDER BY id'),
-      employees: all(`SELECT e.id, e.full_name AS name, e.department_id, d.name AS department, d.slug AS department_slug, e.photo_url FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+      employees: all(`SELECT e.id, e.full_name AS name, e.department_id, d.name AS department, COALESCE(d.slug, '') || COALESCE((SELECT ',' || group_concat(d2.slug) FROM employee_departments ed JOIN departments d2 ON d2.id = ed.department_id WHERE ed.employee_id = e.id), '') AS department_slug, e.photo_url FROM employees e LEFT JOIN departments d ON d.id = e.department_id
                       WHERE e.status != 'inactive' ORDER BY e.full_name`),
-      assignable: all(`SELECT e.id, e.full_name AS name, e.department_id, d.slug AS department_slug FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.status = 'active' AND ${assignable.sql} ORDER BY e.full_name`, ...assignable.params),
+      assignable: all(`SELECT e.id, e.full_name AS name, e.department_id, COALESCE(d.slug, '') || COALESCE((SELECT ',' || group_concat(d2.slug) FROM employee_departments ed JOIN departments d2 ON d2.id = ed.department_id WHERE ed.employee_id = e.id), '') AS department_slug FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.status = 'active' AND ${assignable.sql} ORDER BY e.full_name`, ...assignable.params),
       clients: all(`SELECT c.id, c.company_name AS name FROM clients c WHERE c.status != 'former' AND ${cs.sql} ORDER BY c.company_name`, ...cs.params),
       projects: all(`SELECT p.id, p.name, p.client_id, p.department_id FROM projects p WHERE p.status IN ('planning','active','on_hold') AND ${ps.sql} ORDER BY p.name`, ...ps.params),
       tasks: all(`SELECT t.id, t.code || ' · ' || t.title AS name, t.project_id FROM tasks t WHERE t.status != 'completed' AND ${ts.sql} ORDER BY t.id DESC LIMIT 300`, ...ts.params),
