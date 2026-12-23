@@ -157,3 +157,28 @@ test('a user can set their own display name, and an admin can set anyone\'s', as
   assert.equal(p.data.full_name, 'Mehwish Iqbal');
   assert.equal((await emp.get('/auth/me')).data.employee.full_name, 'Mehwish Iqbal');
 });
+
+test('profile photos: upload from device, others can see it, only self or manager can change it', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex');
+  const ali = await as(app.base, 'ali@northwind.test');
+  const myId = ali.me.employee.id;
+  const up = await ali.req('POST', `/employees/${myId}/photo`, png, { headers: { 'Content-Type': 'image/png' } });
+  assert.equal(up.status, 200);
+  assert.match(up.data.photo_url, /^\/api\/photos\/[a-f0-9]{32}\.png$/);
+  assert.equal((await ali.get('/auth/me')).data.employee.photo_url, up.data.photo_url);
+
+  const other = await as(app.base, 'zain@northwind.test'); // a colleague, not Ali's manager
+  const img = await other.req('GET', up.data.photo_url.replace('/api', ''), undefined, { raw: true });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await new Client(app.base).req('GET', up.data.photo_url.replace('/api', ''), undefined, { raw: true })).status, 401);
+
+  assert.equal((await other.req('POST', `/employees/${myId}/photo`, png, { headers: { 'Content-Type': 'image/png' } })).status, 403);
+  assert.equal((await ali.req('POST', `/employees/${myId}/photo`, Buffer.from('not an image'), { headers: { 'Content-Type': 'image/png' } })).status, 400);
+  assert.equal((await ali.req('POST', `/employees/${myId}/photo`, png, { headers: { 'Content-Type': 'application/pdf' } })).status, 400);
+
+  // The uploaded path is accepted when the profile form is saved again; a plain link still works too.
+  assert.equal((await ali.patch('/auth/profile', { photo_url: up.data.photo_url })).status, 200);
+  assert.equal((await ali.patch('/auth/profile', { photo_url: 'https://example.com/me.jpg' })).status, 200);
+  assert.equal((await ali.patch('/auth/profile', { photo_url: '/api/photos/../../etc/passwd' })).status, 400);
+});

@@ -3,7 +3,7 @@ import {
   h, ic, mount, $, $$, on, dataTable, formDrawer, lookup, opt, fmt, badge, prio, person, avatar, toast, toastError, confirmDialog,
   options, STATUS, errorState, skeleton, linkOut, empty, invalidateLookup, kpi, progress, todayIso
 } from '../ui.js';
-import { attachmentsCard, historyList } from './shared.js';
+import { attachmentsCard, historyList, uploadPhoto } from './shared.js';
 
 /** Main department, then any additional ones: "Graphic Designers + Video Editors". */
 const deptNames = (e) => [e.department_name, ...(e.extra_department_names || [])].filter(Boolean).join(' + ');
@@ -32,7 +32,7 @@ export async function openEmployeeForm(existing, me) {
       { name: 'employment_type', label: 'Employment type', type: 'select', options: EMP_TYPES, required: true },
       { name: 'status', label: 'Account status', type: 'select', options: options(STATUS.employee), required: true },
       ...(canSalary ? [{ name: 'salary', label: `Monthly salary (${meNow.company.currency})`, type: 'number', min: 0, hint: 'Visible only to authorised roles.' }] : []),
-      { name: 'photo_url', label: 'Profile photo URL', type: 'url', full: true, placeholder: 'https://…' },
+      { name: 'photo_url', label: 'Profile photo URL (optional)', type: 'text', full: true, placeholder: 'https://…', hint: 'No link? Leave this empty and use “Change photo” on their profile to upload a picture from your phone or computer.' },
       { name: 'drive_url', label: 'Drive folder link', type: 'url', full: true, placeholder: 'https://drive.google.com/drive/folders/…' },
       { name: 'notes', label: 'Manager notes', type: 'textarea', rows: 3, hint: 'Visible to managers only.' }
     ],
@@ -89,7 +89,7 @@ export async function profile({ el, params, me, setCrumbs, navigate, query }) {
       <div class="grow" style="min-width:200px"><div class="row wrap"><h1>${e.full_name}</h1>${badge('employee', e.status)}</div>
         <div class="muted mt-4">${e.designation || '—'} · ${deptNames(e) || 'No department'}${e.code ? h` · <span class="mono">${e.code}</span>` : ''}</div>
         <div class="row wrap gap-16 mt-8 small">${e.email ? h`<a href="mailto:${e.email}" class="row gap-4">${ic('mail')}${e.email}</a>` : ''}${e.phone ? h`<a href="tel:${e.phone}" class="row gap-4">${ic('phone')}${e.phone}</a>` : ''}${e.drive_url ? linkOut(e.drive_url, 'Drive folder') : ''}</div></div>
-      <div class="page-actions">${e._canEdit ? h`<button class="btn" data-edit>${ic('edit')} Edit</button>${e.status !== 'inactive' && e.id !== me.employee?.id ? h`<button class="btn danger" data-deactivate>Deactivate</button>` : e.status === 'inactive' ? h`<button class="btn" data-reactivate>Reactivate</button>` : ''}` : ''}</div>
+      <div class="page-actions">${e._canEdit || e.id === me.employee?.id ? h`<button class="btn" data-photo>${ic('upload')} Change photo</button>` : ''}${e._canEdit ? h`<button class="btn" data-edit>${ic('edit')} Edit</button>${e.status !== 'inactive' && e.id !== me.employee?.id ? h`<button class="btn danger" data-deactivate>Deactivate</button>` : e.status === 'inactive' ? h`<button class="btn" data-reactivate>Reactivate</button>` : ''}` : ''}</div>
     </div></div>`;
   }
   function render() {
@@ -147,6 +147,7 @@ export async function profile({ el, params, me, setCrumbs, navigate, query }) {
     } else if (tab === 'activity') mount(tb, h`<div class="card"><div class="card-body">${historyList(d.history)}</div></div>`);
     $$('[data-tab]', el).forEach(b => b.onclick = () => { tab = b.dataset.tab; history.replaceState({}, '', `/employees/${id}?tab=${tab}`); render(); });
   }
+  on(el, 'click', '[data-photo]', async () => { if (await uploadPhoto(id)) { invalidateLookup(); load(); } });
   on(el, 'click', '[data-edit]', async () => { if (await openEmployeeForm(d.employee, me)) { toast('Employee updated'); load(); } });
   on(el, 'click', '[data-deactivate]', async () => {
     if (!(await confirmDialog({ title: `Deactivate ${d.employee.full_name}?`, body: 'Their login is disabled and they’re signed out everywhere. Records and history are kept. You can reactivate later.', confirm: 'Deactivate', danger: true }))) return;

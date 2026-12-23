@@ -5,6 +5,7 @@ import { bad } from './http.js';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const PHOTO_PATH = /^\/api\/photos\/[a-f0-9]{32}\.(jpg|png|webp)$/;
 
 function check(name, spec, raw) {
   const label = spec.label || name;
@@ -27,6 +28,9 @@ function check(name, spec, raw) {
       if (!EMAIL.test(v) || v.length > 200) return { error: `${label} must be a valid email address.` };
       return { value: v };
     }
+    case 'photo': // a link, or a photo uploaded to this app (/api/photos/<random>.<ext>)
+      if (PHOTO_PATH.test(String(raw).trim())) return { value: String(raw).trim() };
+    // falls through
     case 'url': {
       const v = String(raw).trim();
       let u;

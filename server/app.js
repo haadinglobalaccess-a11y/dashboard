@@ -77,7 +77,7 @@ export function createServer() {
         res.writeHead(200, {
           'Content-Type': out.type,
           'Content-Disposition': `${out.inline ? 'inline' : 'attachment'}; filename="${String(out.name).replace(/[^\w.\- ]/g, '_')}"`,
-          'Cache-Control': 'private, no-store'
+          'Cache-Control': out.cache || 'private, no-store'
         });
         return res.end(out.buffer);
       }

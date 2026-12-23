@@ -10,6 +10,7 @@ import { audit } from '../lib/audit.js';
 import { sendEmail } from '../lib/notify.js';
 import { ROLE_LABEL } from '../lib/rbac.js';
 import { log } from '../lib/log.js';
+import { removeOwnPhoto } from '../lib/photos.js';
 
 const MAX_FAILS = 8;
 const PERM_KEYS = ['users.manage', 'settings.manage', 'audit.view', 'departments.manage', 'employees.manage', 'clients.manage', 'clients.view', 'projects.manage',
@@ -137,7 +138,7 @@ export default function (r) {
     const data = validate({
       full_name: { type: 'string', max: 120, label: 'Name' },
       phone: { type: 'string', max: 40 },
-      photo_url: { type: 'url' },
+      photo_url: { type: 'photo', label: 'Photo URL' },
       theme: { type: 'enum', values: ['light', 'dark', 'system'] }
     }, await ctx.body(), { partial: true });
     if (data.theme) update('users', ctx.actor.id, { theme: data.theme });
@@ -150,7 +151,9 @@ export default function (r) {
     if ('phone' in data) empFields.phone = data.phone;
     if ('photo_url' in data) empFields.photo_url = data.photo_url;
     if (Object.keys(empFields).length && ctx.actor.employeeId) {
+      const oldPhoto = get('SELECT photo_url FROM employees WHERE id = ?', ctx.actor.employeeId)?.photo_url;
       update('employees', ctx.actor.employeeId, empFields);
+      if ('photo_url' in empFields && empFields.photo_url !== oldPhoto) removeOwnPhoto(oldPhoto);
       audit(ctx, 'employee.profile_updated', 'employee', ctx.actor.employeeId, 'Updated own profile', empFields);
     }
     return mePayload(ctx);

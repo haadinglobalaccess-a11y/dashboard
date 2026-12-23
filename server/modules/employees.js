@@ -4,13 +4,14 @@ import { validate, pageParams, sortClause } from '../lib/validate.js';
 import { audit, diff, history } from '../lib/audit.js';
 import { managesEmployee, managesDepartment, employeeDeptIds } from '../lib/rbac.js';
 import { revokeUserSessions } from '../lib/auth.js';
+import { removeOwnPhoto } from '../lib/photos.js';
 import { employeeMetrics, METRIC_DEFINITIONS, defaultRange } from '../lib/metrics.js';
 
 export const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern', 'freelance'];
 
 const schema = {
   full_name: { type: 'string', required: true, max: 120, label: 'Full name' },
-  photo_url: { type: 'url', label: 'Photo URL' },
+  photo_url: { type: 'photo', label: 'Photo URL' },
   email: { type: 'email' },
   phone: { type: 'string', max: 40 },
   department_id: { type: 'id', required: true, label: 'Department' },
@@ -152,6 +153,7 @@ export default function (r) {
         if (u) { run("UPDATE users SET status = 'disabled' WHERE id = ?", u.id); revokeUserSessions(u.id); }
       }
     });
+    if ('photo_url' in fields && fields.photo_url !== before.photo_url) removeOwnPhoto(before.photo_url);
     const nowExtra = employeeDeptIds(id).filter(d => d !== (fields.department_id ?? before.department_id));
     const changes = diff(before, fields);
     if (JSON.stringify([...prevExtra].sort()) !== JSON.stringify([...nowExtra].sort())) changes.extra_departments = { from: prevExtra, to: nowExtra };

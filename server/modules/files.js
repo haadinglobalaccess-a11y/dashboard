@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 import { get, all, insert, run } from '../db.js';
 import { config } from '../config.js';
 import { bad, notFound, forbidden, readBody } from '../lib/http.js';
-import { validate } from '../lib/validate.js';
+import { validate, PHOTO_PATH } from '../lib/validate.js';
+import { PHOTO_TYPES, PHOTO_MAX_MB, photoDir, removeOwnPhoto } from '../lib/photos.js';
 import { audit } from '../lib/audit.js';
 import { managesEmployee } from '../lib/rbac.js';
 import { taskScope } from './tasks.js';
@@ -102,6 +103,39 @@ export default function (r) {
     if (!fs.existsSync(file)) throw notFound('File is missing from storage.');
     const inline = ctx.query.get('inline') === '1' && a.mime.startsWith('image/');
     return { __file: true, type: a.mime, name: a.label, inline, buffer: fs.readFileSync(file) };
+  });
+
+  // Profile photos: the person themself, or a manager of theirs, can upload one. Every signed-in
+  // user can see photos (they appear as avatars across the app); the file names are random.
+  r.post('/api/employees/:id/photo', async (ctx) => {
+    const id = +ctx.params.id;
+    const emp = get('SELECT id, full_name, photo_url FROM employees WHERE id = ?', id);
+    if (!emp) throw notFound('Employee not found.');
+    const self = ctx.actor.employeeId === id;
+    if (!self && !(ctx.actor.can('employees.manage') && managesEmployee(ctx.actor, id))) throw forbidden();
+    const mime = String(ctx.req.headers['content-type'] || '').split(';')[0].trim();
+    if (!PHOTO_TYPES[mime]) throw bad('Upload a JPG, PNG or WebP picture.');
+    const buf = await readBody(ctx.req, PHOTO_MAX_MB * 1024 * 1024);
+    if (!buf.length) throw bad('The picture is empty.');
+    if (!sniffOk(mime, buf)) throw bad('The file is not a valid picture.');
+    const dir = photoDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const stored = crypto.randomBytes(16).toString('hex') + PHOTO_TYPES[mime];
+    fs.writeFileSync(path.join(dir, stored), buf);
+    const url = `/api/photos/${stored}`;
+    run("UPDATE employees SET photo_url = ?, updated_at = datetime('now') WHERE id = ?", url, id);
+    removeOwnPhoto(emp.photo_url);
+    audit(ctx, 'employee.photo_uploaded', 'employee', id, self ? 'Uploaded own profile photo' : `Uploaded profile photo for ${emp.full_name}`, { size: buf.length, mime });
+    return { photo_url: url };
+  });
+
+  r.get('/api/photos/:name', (ctx) => {
+    const name = String(ctx.params.name);
+    if (!PHOTO_PATH.test(`/api/photos/${name}`)) throw notFound();
+    const file = path.join(photoDir(), name);
+    if (!fs.existsSync(file)) throw notFound();
+    const type = Object.keys(PHOTO_TYPES).find(t => name.endsWith(PHOTO_TYPES[t]));
+    return { __file: true, type, name, inline: true, cache: 'private, max-age=604800, immutable', buffer: fs.readFileSync(file) };
   });
 
   r.delete('/api/attachments/:id', (ctx) => {

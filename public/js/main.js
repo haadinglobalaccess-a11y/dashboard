@@ -85,8 +85,18 @@ async function loadMe() {
     setCsrf(state.me.csrf);
     applyTheme(state.me.user.theme || 'system');
     document.title = `${state.me.company.name} · Operations`;
+    updateShellUser();
   } catch { state.me = null; }
   return state.me;
+}
+
+/** Keep the sidebar and top-bar name/photo in step after the user changes their name or photo. */
+function updateShellUser() {
+  const me = state.me, sb = $('.sb-user'), top = $('[data-profile]');
+  if (!me || !sb || !top) return;
+  const name = me.employee?.full_name || me.user.email;
+  mount(sb, h`${avatar(name, me.employee?.photo_url, 'sm')}<div class="grow" style="min-width:0"><div class="n truncate">${name}</div><div class="r truncate">${me.user.roleLabel}</div></div>`);
+  mount(top, avatar(name, me.employee?.photo_url, 'sm'));
 }
 export const refreshMe = loadMe;
 

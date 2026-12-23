@@ -4,6 +4,47 @@ import { h, ic, fmt, linkOut, promptDialog, confirmDialog, toast, toastError, es
 
 const reloaders = new Map();
 
+/**
+ * Let the user pick a picture from their phone/computer, shrink it to at most 512px and upload it as
+ * an employee's profile photo. Resolves with the new photo URL, or null if they cancelled.
+ */
+export function uploadPhoto(employeeId) {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/*';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      if (!file.type.startsWith('image/')) { toast('Please choose a picture (JPG, PNG or WebP).', 'bad'); return resolve(null); }
+      try {
+        const blob = await shrinkImage(file, 512);
+        const r = await api(`/employees/${employeeId}/photo`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } });
+        toast('Photo updated');
+        resolve(r.photo_url);
+      } catch (err) { toastError(err); resolve(null); }
+    };
+    input.click();
+  });
+}
+
+async function shrinkImage(file, max) {
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch { throw new Error('This picture could not be read. Try a JPG or PNG.'); }
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; // transparent PNGs get a white background instead of black
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.86));
+  if (!blob) throw new Error('This picture could not be processed.');
+  return blob;
+}
+
 export function attachmentsCard(entity, id, items = [], { canAdd = false, reload, title = 'Files & links', hint = 'Attach Google Drive links (best for large videos) or upload small files up to 15 MB.' } = {}) {
   const key = `${entity}:${id}`;
   if (reload) reloaders.set(key, reload);
