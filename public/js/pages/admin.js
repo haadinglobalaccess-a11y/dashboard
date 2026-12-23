@@ -40,11 +40,41 @@ async function userForm(existing) {
   });
 }
 
+// One dialog to give every employee without a login access, all with one starting password.
+async function bulkLogins() {
+  const [emps, users] = await Promise.all([get('/employees', { pageSize: 200 }), get('/users')]);
+  const taken = new Set(users.rows.map(u => u.employee_id));
+  const list = emps.rows.filter(e => !taken.has(e.id));
+  const teamRoles = ROLES.filter(r => r.value !== 'super_admin');
+  return new Promise((resolve) => {
+    const o = openRawOverlay(h`<div class="modal" role="dialog" aria-modal="true" aria-label="Create team logins" style="max-width:640px"><form data-bulk novalidate><div class="modal-body">
+      <h2>Create team logins</h2>
+      <p class="muted small mt-4">Every employee below gets a login with their own email as the sign-in email and the starting password you choose. Each person must set their own password at first sign-in, and can change their email from their profile.</p>
+      ${list.length ? h`<div class="list mt-16" style="max-height:46vh;overflow:auto">${list.map(e => h`<label class="list-item" style="gap:10px">
+          <input type="checkbox" data-emp="${e.id}" ${e.email ? 'checked' : 'disabled'}>
+          <div class="grow" style="min-width:0"><div class="main-t">${e.full_name}</div><div class="meta">${e.email || 'No email on record: add one in Employees first'}${e.department_name ? ` · ${e.department_name}` : ''}${e.designation ? ` · ${e.designation}` : ''}</div></div>
+          <select class="input" style="width:auto" data-role="${e.id}" aria-label="Role for ${e.full_name}">${teamRoles.map(r => h`<option value="${r.value}" ${r.value === 'employee' ? 'selected' : ''}>${r.label}</option>`)}</select>
+        </label>`)}</div>
+        <div class="field mt-16"><label for="b_pw">Starting password for everyone</label><input class="input" id="b_pw" name="password" type="password" autocomplete="new-password" required><span class="hint">At least 10 characters with letters and numbers.</span></div>`
+      : h`<p class="mt-16">Every employee already has a login.</p>`}
+    </div><div class="modal-foot"><button class="btn" type="button" data-x>Cancel</button>${list.length ? h`<button class="btn primary" type="submit">Create logins</button>` : ''}</div></form></div>`, { onClose: () => resolve(null) });
+    const close = (v) => { resolve(v); o.close(); };
+    $('[data-x]', o.ov).onclick = () => close(null);
+    $('[data-bulk]', o.ov).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const items = $$('[data-emp]:checked', o.ov).map(c => ({ employee_id: +c.dataset.emp, role: $(`[data-role="${c.dataset.emp}"]`, o.ov).value }));
+      if (!items.length) return toast('Tick at least one employee', 'bad');
+      try { close(await post('/users/bulk', { password: ev.target.password.value, items })); }
+      catch (err) { toastError(err); }
+    };
+  });
+}
+
 export async function users({ el, me, setCrumbs, can }) {
   setCrumbs([{ label: 'User Management' }]);
   if (!can('users.manage')) return mount(el, empty('No access', '', { iconName: 'lock' }));
   mount(el, h`<div class="page-head"><div><h1>User Management</h1><p class="desc">Logins, roles and permissions. Access is enforced on the server — hiding a button never grants or removes access on its own.</p></div>
-    <div class="page-actions"><a class="btn" href="/admin/audit">${ic('activity')} Audit log</a><button class="btn primary" data-new>${ic('plus')} Create login</button></div></div><div data-table></div>`);
+    <div class="page-actions"><a class="btn" href="/admin/audit">${ic('activity')} Audit log</a><button class="btn" data-bulk-open>${ic('plus')} Team logins</button><button class="btn primary" data-new>${ic('plus')} Create login</button></div></div><div data-table></div>`);
   let rows = [];
   const table = dataTable($('[data-table]', el), {
     endpoint: '/users', noun: 'user', searchPlaceholder: 'Search users…',
@@ -78,6 +108,15 @@ export async function users({ el, me, setCrumbs, can }) {
   $('[data-new]', el).onclick = async () => {
     const r = await userForm();
     if (r) { table.reload(); if (r.temporaryPassword) showPassword(r.generated ? 'Login created' : 'Login created — initial password', r.user.email, r.temporaryPassword); }
+  };
+  $('[data-bulk-open]', el).onclick = async () => {
+    try {
+      const r = await bulkLogins();
+      if (!r) return;
+      table.reload();
+      toast(`${r.created.length} login${r.created.length === 1 ? '' : 's'} created${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}`);
+      for (const s of r.skipped) toast(`${s.name || 'Employee'}: ${s.reason}`, 'bad');
+    } catch (err) { toastError(err); }
   };
   void me;
 }

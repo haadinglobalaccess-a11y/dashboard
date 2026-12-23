@@ -73,6 +73,37 @@ export default function (r) {
     return { user: loadUser(id), temporaryPassword: password, generated };
   });
 
+  // Create logins for several employees at once, all with the same starting password
+  // (each person must choose their own at first sign-in). Sign-in email = the employee's email.
+  r.post('/api/users/bulk', async (ctx) => {
+    ctx.actor.require('users.manage');
+    const body = await ctx.body();
+    const { password } = validate({ password: { type: 'string', required: true, max: 200 } }, body);
+    const problem = passwordProblem(password);
+    if (problem) throw bad(problem);
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length || items.length > 200) throw bad('Choose at least one employee.');
+    const hash = hashPassword(password);
+    const created = [], skipped = [];
+    tx(() => {
+      for (const it of items) {
+        const empId = Number(it?.employee_id), role = it?.role;
+        const emp = Number.isInteger(empId) ? get('SELECT id, full_name, email, department_id FROM employees WHERE id = ?', empId) : null;
+        if (!emp) { skipped.push({ employee_id: it?.employee_id, reason: 'Employee not found.' }); continue; }
+        if (!['manager', 'dept_manager', 'employee'].includes(role)) { skipped.push({ name: emp.full_name, reason: 'Role must be Manager, Department Manager or Employee.' }); continue; }
+        if (!emp.email) { skipped.push({ name: emp.full_name, reason: 'No email on the employee record.' }); continue; }
+        if (get('SELECT id FROM users WHERE employee_id = ?', emp.id)) { skipped.push({ name: emp.full_name, reason: 'Already has a login.' }); continue; }
+        if (get('SELECT id FROM users WHERE email = ?', emp.email)) { skipped.push({ name: emp.full_name, reason: 'Email already used by another login.' }); continue; }
+        const uid = insert('users', { email: emp.email.toLowerCase(), role, employee_id: emp.id, status: 'active', password_hash: hash, must_change_password: 1 });
+        if (role === 'manager') setDepartments(uid, all('SELECT id FROM departments').map(d => d.id));
+        if (role === 'dept_manager' && emp.department_id) setDepartments(uid, [emp.department_id]);
+        created.push({ id: uid, name: emp.full_name, email: emp.email, role });
+      }
+    });
+    for (const c of created) audit(ctx, 'user.created', 'user', c.id, `Created ${ROLE_LABEL[c.role]} login for ${c.email} (bulk)`);
+    return { created, skipped };
+  });
+
   r.patch('/api/users/:id', async (ctx) => {
     ctx.actor.require('users.manage');
     const id = +ctx.params.id;

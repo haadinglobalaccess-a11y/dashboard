@@ -122,3 +122,24 @@ test('a user can change their own sign-in email with their current password', as
   assert.equal((await new Client(app.base).login('usman@northwind.test')).status, 401);
   assert.equal((await new Client(app.base).login('usman.new@northwind.test')).status, 200);
 });
+
+test('admin can create logins for several employees with one starting password', async () => {
+  const admin = await as(app.base, 'admin@northwind.test');
+  const dept = (await admin.get('/departments')).data;
+  const deptId = (dept.rows || dept)[0].id;
+  const a = await admin.post('/employees', { full_name: 'Bulk One', email: 'bulk1@northwind.test', department_id: deptId });
+  const b = await admin.post('/employees', { full_name: 'Bulk Two', email: 'bulk2@northwind.test', department_id: deptId });
+  assert.equal((await admin.post('/users/bulk', { password: 'short', items: [{ employee_id: a.data.id, role: 'employee' }] })).status, 400);
+  const r = await admin.post('/users/bulk', { password: 'Starter2026x', items: [
+    { employee_id: a.data.id, role: 'employee' }, { employee_id: b.data.id, role: 'manager' },
+    { employee_id: a.data.id, role: 'employee' }, { employee_id: b.data.id, role: 'super_admin' }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.created.length, 2);
+  assert.equal(r.data.skipped.length, 2);
+  const c = new Client(app.base);
+  assert.equal((await c.login('bulk2@northwind.test', 'Starter2026x')).status, 200);
+  assert.equal(c.me.user.mustChangePassword, true);
+  assert.equal(c.me.user.role, 'manager');
+  const emp = await as(app.base, 'omar@northwind.test');
+  assert.equal((await emp.post('/users/bulk', { password: 'Starter2026x', items: [] })).status, 403);
+});
