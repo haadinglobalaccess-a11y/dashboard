@@ -158,6 +158,20 @@ test('a user can set their own display name, and an admin can set anyone\'s', as
   assert.equal((await emp.get('/auth/me')).data.employee.full_name, 'Mehwish Iqbal');
 });
 
+test('moving a login to another employee does not rename that employee', async () => {
+  const admin = await as(app.base, 'admin@northwind.test');
+  const a = (await admin.post('/employees', { full_name: 'Link One', email: 'link1@northwind.test', department_id: 5 })).data;
+  const b = (await admin.post('/employees', { full_name: 'Link Two', email: 'link2@northwind.test', department_id: 5 })).data;
+  const u = (await admin.post('/users', { email: 'link1@northwind.test', role: 'employee', employee_id: a.id })).data.user;
+  const moved = await admin.patch(`/users/${u.id}`, { employee_id: b.id, full_name: 'Link One' });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.employee_id, b.id);
+  assert.equal(moved.data.full_name, 'Link Two');
+  // A name typed on purpose while moving the login is still saved.
+  const back = await admin.patch(`/users/${u.id}`, { employee_id: a.id, full_name: 'Link Uno' });
+  assert.equal(back.data.full_name, 'Link Uno');
+});
+
 test('profile photos: upload from device, others can see it, only self or manager can change it', async () => {
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex');
   const ali = await as(app.base, 'ali@northwind.test');

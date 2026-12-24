@@ -123,7 +123,9 @@ export default function (r) {
     if ('full_name' in data && !newName) throw bad('Name cannot be empty.');
     tx(() => {
       const empId = 'employee_id' in data ? data.employee_id : before.employee_id;
-      if (newName && empId) update('employees', empId, { full_name: newName });
+      // When the login moves to another employee, a name left over from the old one must not rename the new one.
+      const staleName = empId !== before.employee_id && newName === before.full_name;
+      if (newName && empId && !staleName) update('employees', empId, { full_name: newName });
       const f = {};
       for (const k of ['email', 'role', 'status', 'employee_id']) if (k in data) f[k] = data[k];
       update('users', id, f);
