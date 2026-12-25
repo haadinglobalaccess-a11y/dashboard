@@ -3,11 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { get, all, insert, run } from '../db.js';
+import { get, all, insert, run, tx } from '../db.js';
 import { config } from '../config.js';
 import { bad, notFound, forbidden, readBody } from '../lib/http.js';
 import { validate, PHOTO_PATH } from '../lib/validate.js';
-import { PHOTO_TYPES, PHOTO_MAX_MB, photoDir, removeOwnPhoto } from '../lib/photos.js';
+import { PHOTO_TYPES, PHOTO_MAX_MB, savePhoto, readPhoto, removeOwnPhoto } from '../lib/photos.js';
 import { audit } from '../lib/audit.js';
 import { managesEmployee } from '../lib/rbac.js';
 import { taskScope } from './tasks.js';
@@ -118,12 +118,11 @@ export default function (r) {
     const buf = await readBody(ctx.req, PHOTO_MAX_MB * 1024 * 1024);
     if (!buf.length) throw bad('The picture is empty.');
     if (!sniffOk(mime, buf)) throw bad('The file is not a valid picture.');
-    const dir = photoDir();
-    fs.mkdirSync(dir, { recursive: true });
-    const stored = crypto.randomBytes(16).toString('hex') + PHOTO_TYPES[mime];
-    fs.writeFileSync(path.join(dir, stored), buf);
-    const url = `/api/photos/${stored}`;
-    run("UPDATE employees SET photo_url = ?, updated_at = datetime('now') WHERE id = ?", url, id);
+    const url = tx(() => {
+      const saved = savePhoto(mime, buf);
+      run("UPDATE employees SET photo_url = ?, updated_at = datetime('now') WHERE id = ?", saved, id);
+      return saved;
+    });
     removeOwnPhoto(emp.photo_url);
     audit(ctx, 'employee.photo_uploaded', 'employee', id, self ? 'Uploaded own profile photo' : `Uploaded profile photo for ${emp.full_name}`, { size: buf.length, mime });
     return { photo_url: url };
@@ -132,10 +131,9 @@ export default function (r) {
   r.get('/api/photos/:name', (ctx) => {
     const name = String(ctx.params.name);
     if (!PHOTO_PATH.test(`/api/photos/${name}`)) throw notFound();
-    const file = path.join(photoDir(), name);
-    if (!fs.existsSync(file)) throw notFound();
-    const type = Object.keys(PHOTO_TYPES).find(t => name.endsWith(PHOTO_TYPES[t]));
-    return { __file: true, type, name, inline: true, cache: 'private, max-age=604800, immutable', buffer: fs.readFileSync(file) };
+    const photo = readPhoto(name);
+    if (!photo) throw notFound();
+    return { __file: true, type: photo.type, name, inline: true, cache: 'private, max-age=604800, immutable', buffer: photo.buffer };
   });
 
   r.delete('/api/attachments/:id', (ctx) => {

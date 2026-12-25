@@ -3,7 +3,7 @@ import {
   h, ic, mount, $, $$, on, dataTable, formDrawer, lookup, opt, fmt, badge, prio, person, avatar, toast, toastError, confirmDialog,
   options, STATUS, errorState, skeleton, linkOut, empty, invalidateLookup, kpi, progress, todayIso
 } from '../ui.js';
-import { attachmentsCard, historyList, uploadPhoto } from './shared.js';
+import { attachmentsCard, historyList, changePhoto, photoLink } from './shared.js';
 
 /** Main department, then any additional ones: "Graphic Designers + Video Editors". */
 const deptNames = (e) => [e.department_name, ...(e.extra_department_names || [])].filter(Boolean).join(' + ');
@@ -37,7 +37,7 @@ export async function openEmployeeForm(existing, me) {
       { name: 'notes', label: 'Manager notes', type: 'textarea', rows: 3, hint: 'Visible to managers only.' }
     ],
     submitLabel: existing ? 'Save changes' : 'Add employee',
-    onSubmit: (v) => { invalidateLookup(); return existing ? patch(`/employees/${existing.id}`, v) : post('/employees', v); }
+    onSubmit: (v) => { invalidateLookup(); if (v.photo_url) v.photo_url = photoLink(v.photo_url); return existing ? patch(`/employees/${existing.id}`, v) : post('/employees', v); }
   });
 }
 
@@ -74,7 +74,7 @@ export async function list({ el, me, can, setCrumbs, navigate, query }) {
   $('[data-new]', el)?.addEventListener('click', async () => { const r = await openEmployeeForm(null, me); if (r) { toast('Employee added'); navigate(`/employees/${r.id}`); } });
 }
 
-export async function profile({ el, params, me, setCrumbs, navigate, query }) {
+export async function profile({ el, params, me, setCrumbs, navigate, query, refreshMe }) {
   const id = +params.id;
   setCrumbs([{ label: 'Employees', href: '/employees' }, { label: 'Loading…' }]);
   mount(el, skeleton(6));
@@ -147,7 +147,7 @@ export async function profile({ el, params, me, setCrumbs, navigate, query }) {
     } else if (tab === 'activity') mount(tb, h`<div class="card"><div class="card-body">${historyList(d.history)}</div></div>`);
     $$('[data-tab]', el).forEach(b => b.onclick = () => { tab = b.dataset.tab; history.replaceState({}, '', `/employees/${id}?tab=${tab}`); render(); });
   }
-  on(el, 'click', '[data-photo]', async () => { if (await uploadPhoto(id)) { invalidateLookup(); load(); } });
+  on(el, 'click', '[data-photo]', async () => { if (await changePhoto(d.employee, { own: id === me.employee?.id })) { invalidateLookup(); if (id === me.employee?.id) await refreshMe(); load(); } });
   on(el, 'click', '[data-edit]', async () => { if (await openEmployeeForm(d.employee, me)) { toast('Employee updated'); load(); } });
   on(el, 'click', '[data-deactivate]', async () => {
     if (!(await confirmDialog({ title: `Deactivate ${d.employee.full_name}?`, body: 'Their login is disabled and they’re signed out everywhere. Records and history are kept. You can reactivate later.', confirm: 'Deactivate', danger: true }))) return;

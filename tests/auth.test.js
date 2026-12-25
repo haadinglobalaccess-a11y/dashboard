@@ -1,5 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { startApp, Client, as } from './helpers.js';
 
 let app;
@@ -185,6 +187,8 @@ test('profile photos: upload from device, others can see it, only self or manage
   const img = await other.req('GET', up.data.photo_url.replace('/api', ''), undefined, { raw: true });
   assert.equal(img.status, 200);
   assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), png);
+  assert.equal(fs.existsSync(path.join(app.dir, 'uploads', 'photos')), false); // kept in the database, not on disk
   assert.equal((await new Client(app.base).req('GET', up.data.photo_url.replace('/api', ''), undefined, { raw: true })).status, 401);
 
   assert.equal((await other.req('POST', `/employees/${myId}/photo`, png, { headers: { 'Content-Type': 'image/png' } })).status, 403);
@@ -194,5 +198,7 @@ test('profile photos: upload from device, others can see it, only self or manage
   // The uploaded path is accepted when the profile form is saved again; a plain link still works too.
   assert.equal((await ali.patch('/auth/profile', { photo_url: up.data.photo_url })).status, 200);
   assert.equal((await ali.patch('/auth/profile', { photo_url: 'https://example.com/me.jpg' })).status, 200);
+  assert.equal((await ali.req('GET', up.data.photo_url.replace('/api', ''), undefined, { raw: true })).status, 404); // replaced upload is deleted
+  assert.equal((await ali.patch('/auth/profile', { photo_url: null })).data.employee.photo_url, null);
   assert.equal((await ali.patch('/auth/profile', { photo_url: '/api/photos/../../etc/passwd' })).status, 400);
 });

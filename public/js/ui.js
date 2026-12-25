@@ -100,6 +100,15 @@ export function avatar(name, url, size = '') {
   if (url) return h`<span class="avatar ${size}" title="${name}"><img src="${safeUrl(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
   return h`<span class="avatar ${size}" style="background:${raw(color)}" title="${name}">${initials(name)}</span>`;
 }
+// A photo that can't be loaded (dead or private link) falls back to the person's initials.
+document.addEventListener('error', (e) => {
+  const box = e.target.tagName === 'IMG' && e.target.closest('.avatar');
+  if (!box) return;
+  const tmp = document.createElement('div');
+  mount(tmp, avatar(box.title, null));
+  box.style.background = tmp.firstElementChild.style.background;
+  box.textContent = tmp.textContent;
+}, true);
 export function person(name, url, { href, sub, size = 'sm' } = {}) {
   if (!name) return h`<span class="muted">Unassigned</span>`;
   const inner = h`${avatar(name, url, size)}<span class="grow" style="min-width:0"><span class="name truncate" style="display:block">${name}</span>${sub ? h`<span class="xs muted truncate" style="display:block">${sub}</span>` : ''}</span>`;

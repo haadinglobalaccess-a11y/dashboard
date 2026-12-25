@@ -1,41 +1,87 @@
 // Shared record widgets: attachments (Drive links + uploads) and activity history.
-import { post, del, api, download } from '../api.js';
-import { h, ic, fmt, linkOut, promptDialog, confirmDialog, toast, toastError, esc } from '../ui.js';
+import { post, patch, del, api, download } from '../api.js';
+import { h, ic, $, $$, avatar, openRawOverlay, fmt, linkOut, promptDialog, confirmDialog, toast, toastError, esc } from '../ui.js';
 
 const reloaders = new Map();
 
+/** Google Drive share links open a web page, not a picture; turn them into the picture itself. */
+export function photoLink(link) {
+  const v = String(link || '').trim().replace(/^http:\/\//i, 'https://');
+  const id = /^https:\/\/(?:drive|docs)\.google\.com\//i.test(v) && (/\/d\/([\w-]{20,})/.exec(v) || /[?&]id=([\w-]{20,})/.exec(v))?.[1];
+  return id ? `https://drive.google.com/thumbnail?id=${id}&sz=w512` : v;
+}
+
 /**
- * Let the user pick a picture from their phone/computer, shrink it to at most 512px and upload it as
- * an employee's profile photo. Resolves with the new photo URL, or null if they cancelled.
+ * "Change photo" dialog: upload a picture from the phone/computer, use a link, or remove the photo.
+ * `own` = the signed-in user is changing their own photo. Resolves true if the photo changed.
  */
-export function uploadPhoto(employeeId) {
+export function changePhoto(emp, { own = false } = {}) {
   return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/jpeg,image/png,image/webp,image/*';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      if (!file.type.startsWith('image/')) { toast('Please choose a picture (JPG, PNG or WebP).', 'bad'); return resolve(null); }
-      try {
-        const blob = await shrinkImage(file, 512);
-        const r = await api(`/employees/${employeeId}/photo`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } });
-        toast('Photo updated');
-        resolve(r.photo_url);
-      } catch (err) { toastError(err); resolve(null); }
+    let changed = false;
+    const isLink = /^https?:/i.test(emp.photo_url || '');
+    const o = openRawOverlay(h`<div class="modal" role="dialog" aria-modal="true" aria-label="Change photo"><form novalidate><div class="modal-body">
+      <div class="row gap-16">${avatar(emp.full_name, emp.photo_url, 'xl')}<div><h2>Change photo</h2><p class="muted small mt-4">Upload a picture or use a link.</p></div></div>
+      <div class="form-error hidden mt-12" role="alert" data-err></div>
+      <div class="mt-16"><label class="btn primary" style="cursor:pointer">${ic('upload')} Upload from this device<input type="file" class="sr-only" accept="image/*" data-file></label></div>
+      <div class="field mt-16"><label for="ph_link">Or paste a picture link</label><input class="input" id="ph_link" name="link" type="url" inputmode="url" value="${isLink ? emp.photo_url : ''}" placeholder="https://…"><span class="hint">For Google Drive, set the picture to “Anyone with the link”.</span></div>
+    </div><div class="modal-foot">${emp.photo_url ? h`<button class="btn danger" type="button" data-remove>Remove photo</button>` : ''}<button class="btn" type="button" data-x>Cancel</button><button class="btn" type="submit">Use link</button></div></form></div>`,
+    { onClose: () => resolve(changed) });
+    const err = $('[data-err]', o.ov), controls = $$('button, input', o.ov);
+    const save = async (work, message) => {
+      err.classList.add('hidden');
+      controls.forEach(c => { c.disabled = true; });
+      try { await work(); changed = true; toast(message); o.close(); }
+      catch (e) { err.textContent = e.message || 'The photo could not be saved.'; err.classList.remove('hidden'); }
+      finally { controls.forEach(c => { c.disabled = false; }); }
     };
-    input.click();
+    const setUrl = (photo_url) => patch(own ? '/auth/profile' : `/employees/${emp.id}`, { photo_url });
+    $('[data-x]', o.ov).onclick = () => o.close();
+    $('[data-remove]', o.ov)?.addEventListener('click', () => save(() => setUrl(null), 'Photo removed'));
+    $('[data-file]', o.ov).onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      save(async () => {
+        const blob = await shrinkImage(file, 512);
+        await api(`/employees/${emp.id}/photo`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } });
+      }, 'Photo updated').then(() => { e.target.value = ''; }); // so the same file can be tried again
+    };
+    $('form', o.ov).onsubmit = (e) => {
+      e.preventDefault();
+      const url = photoLink(e.target.link.value);
+      save(async () => {
+        if (!/^https:\/\/\S+$/i.test(url)) throw new Error('Paste a full link starting with https://');
+        await loadImage(url, 'This link does not open a picture. Check that it is public and links to the picture itself, or upload the picture instead.');
+        await setUrl(url);
+      }, 'Photo updated');
+    };
+  });
+}
+
+function loadImage(src, message) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const fail = () => { clearTimeout(timer); reject(new Error(message)); };
+    const timer = setTimeout(fail, 15000);
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = fail;
+    img.src = src;
   });
 }
 
 async function shrinkImage(file, max) {
-  let img;
-  try { img = await createImageBitmap(file); }
-  catch { throw new Error('This picture could not be read. Try a JPG or PNG.'); }
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const dataUrl = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('This picture could not be read. Try another one.'));
+    r.readAsDataURL(file);
+  });
+  // Some phones report no file type, so whether it decodes decides if it is a picture.
+  const img = await loadImage(String(dataUrl).replace(/^data:(application\/octet-stream)?;/, 'data:image/jpeg;'), 'This picture could not be read. Try a JPG or PNG.');
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
   const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; // transparent PNGs get a white background instead of black
   g.fillRect(0, 0, canvas.width, canvas.height);
