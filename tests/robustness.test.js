@@ -11,6 +11,22 @@ before(async () => {
 });
 after(async () => { await app.stop(); });
 
+test('scripts and styles load from an address that changes with each release', async () => {
+  const res = await fetch(app.base + '/profile');
+  const html = await res.text();
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+  const links = [...html.matchAll(/(?:href|src)="([^"]+\.(?:js|css))"/g)].map(m => m[1]);
+  assert.equal(links.length, 3);
+  for (const link of links) {
+    assert.match(link, /^\/v-[0-9a-f]{10}\/(js|css)\//);
+    const file = await fetch(app.base + link);
+    assert.equal(file.status, 200);
+    assert.equal(await file.text(), await (await fetch(app.base + link.replace(/^\/v-[0-9a-f]{10}/, ''))).text());
+  }
+  assert.equal((await fetch(app.base + '/v-0123456789/js/main.js')).status, 200, 'a page opened before a release keeps working');
+  assert.notEqual((await fetch(app.base + '/v-0123456789/js/%2e%2e/%2e%2e/package.json')).status, 200);
+});
+
 test('malformed URLs and cookies are rejected without taking the server down', async () => {
   const bad = await fetch(app.base + '/%E0%A4%A');
   assert.equal(bad.status, 400);

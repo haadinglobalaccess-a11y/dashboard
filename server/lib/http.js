@@ -1,6 +1,7 @@
 // Minimal HTTP toolkit: router, body parsing, cookies, errors, static files, security headers.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { config, isProd } from '../config.js';
 import { log } from './log.js';
 
@@ -152,13 +153,34 @@ const MIME = {
   '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json'
 };
 
+/** Short hash of every script and stylesheet: changes whenever a release changes one of them. */
+function assetVersion(root) {
+  const hash = crypto.createHash('sha256');
+  for (const dir of ['css', 'js']) {
+    for (const f of fs.readdirSync(path.join(root, dir), { recursive: true }).map(String).sort()) {
+      const file = path.join(root, dir, f);
+      if (fs.statSync(file).isFile()) hash.update(f).update(fs.readFileSync(file));
+    }
+  }
+  return hash.digest('hex').slice(0, 10);
+}
+
 export function serveStatic(root) {
   const rootResolved = path.resolve(root);
+  // Some hosts (Hostinger) tell browsers to keep .js/.css for days, whatever we send, so people kept
+  // running an old release. The page therefore loads them from /v-<hash>/…, a new address per release;
+  // the scripts' relative imports stay under the same prefix.
+  const prefix = `/v-${assetVersion(rootResolved)}`;
+  const page = fs.readFileSync(path.join(rootResolved, 'index.html'), 'utf8').replace(/(href|src)="(\/(?:css|js)\/)/g, `$1="${prefix}$2`);
   return (req, res, pathname) => {
     let rel;
     try { rel = decodeURIComponent(pathname); } catch { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('Bad request'); }
     if (rel.includes('\0')) { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('Bad request'); }
-    if (rel === '/' || !path.extname(rel)) rel = '/index.html'; // SPA fallback
+    rel = rel.replace(/^\/v-[0-9a-f]{10}(?=\/(?:css|js)\/)/, '');
+    if (rel === '/' || rel === '/index.html' || !path.extname(rel)) { // SPA fallback
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': Buffer.byteLength(page), 'Cache-Control': 'no-cache' });
+      return res.end(page);
+    }
     const file = path.resolve(rootResolved, '.' + rel);
     if (!file.startsWith(rootResolved + path.sep)) { res.writeHead(403); return res.end(); }
     fs.stat(file, (err, st) => {
@@ -167,7 +189,7 @@ export function serveStatic(root) {
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': st.size,
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300'
+        'Cache-Control': 'public, max-age=300'
       });
       fs.createReadStream(file).pipe(res);
     });
