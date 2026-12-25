@@ -3,7 +3,7 @@ import {
   h, ic, mount, $, $$, on, dataTable, formDrawer, lookup, opt, fmt, badge, prio, person, avatar, toast, toastError, confirmDialog,
   options, STATUS, errorState, skeleton, linkOut, empty, invalidateLookup, kpi, progress, todayIso
 } from '../ui.js';
-import { attachmentsCard, historyList, changePhoto, photoLink } from './shared.js';
+import { attachmentsCard, historyList, changePhoto, photoField, readPhotoField, uploadPhotoBlob } from './shared.js';
 
 /** Main department, then any additional ones: "Graphic Designers + Video Editors". */
 const deptNames = (e) => [e.department_name, ...(e.extra_department_names || [])].filter(Boolean).join(' + ');
@@ -32,12 +32,25 @@ export async function openEmployeeForm(existing, me) {
       { name: 'employment_type', label: 'Employment type', type: 'select', options: EMP_TYPES, required: true },
       { name: 'status', label: 'Account status', type: 'select', options: options(STATUS.employee), required: true },
       ...(canSalary ? [{ name: 'salary', label: `Monthly salary (${meNow.company.currency})`, type: 'number', min: 0, hint: 'Visible only to authorised roles.' }] : []),
-      { name: 'photo_url', label: 'Profile photo URL (optional)', type: 'text', full: true, placeholder: 'https://…', hint: 'No link? Leave this empty and use “Change photo” on their profile to upload a picture from your phone or computer.' },
+      { name: 'photo', type: 'custom', html: photoField(existing?.full_name, existing?.photo_url) },
       { name: 'drive_url', label: 'Drive folder link', type: 'url', full: true, placeholder: 'https://drive.google.com/drive/folders/…' },
       { name: 'notes', label: 'Manager notes', type: 'textarea', rows: 3, hint: 'Visible to managers only.' }
     ],
     submitLabel: existing ? 'Save changes' : 'Add employee',
-    onSubmit: (v) => { invalidateLookup(); if (v.photo_url) v.photo_url = photoLink(v.photo_url); return existing ? patch(`/employees/${existing.id}`, v) : post('/employees', v); }
+    onSubmit: async (v, form) => {
+      const photo = await readPhotoField(form);
+      if ('url' in photo) v.photo_url = photo.url;
+      invalidateLookup();
+      const saved = existing ? await patch(`/employees/${existing.id}`, v) : await post('/employees', v);
+      if (photo.blob) {
+        try { saved.photo_url = (await uploadPhotoBlob(saved.id, photo.blob)).photo_url; }
+        catch (err) {
+          if (existing) throw err;
+          toastError(err); // the new employee is already saved; the photo can be added from their page
+        }
+      }
+      return saved;
+    }
   });
 }
 

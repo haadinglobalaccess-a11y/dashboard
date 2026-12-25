@@ -1,6 +1,6 @@
 // Shared record widgets: attachments (Drive links + uploads) and activity history.
 import { post, patch, del, api, download } from '../api.js';
-import { h, ic, $, $$, avatar, openRawOverlay, fmt, linkOut, promptDialog, confirmDialog, toast, toastError, esc } from '../ui.js';
+import { h, ic, mount, $, $$, avatar, openRawOverlay, fmt, linkOut, promptDialog, confirmDialog, toast, toastError, esc } from '../ui.js';
 
 const reloaders = new Map();
 
@@ -41,19 +41,85 @@ export function changePhoto(emp, { own = false } = {}) {
       const file = e.target.files?.[0];
       if (!file) return;
       save(async () => {
-        const blob = await shrinkImage(file, 512);
-        await api(`/employees/${emp.id}/photo`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } });
+        await uploadPhotoBlob(emp.id, await shrinkImage(file, 512));
       }, 'Photo updated').then(() => { e.target.value = ''; }); // so the same file can be tried again
     };
     $('form', o.ov).onsubmit = (e) => {
       e.preventDefault();
       const url = photoLink(e.target.link.value);
       save(async () => {
-        if (!/^https:\/\/\S+$/i.test(url)) throw new Error('Paste a full link starting with https://');
-        await loadImage(url, 'This link does not open a picture. Check that it is public and links to the picture itself, or upload the picture instead.');
+        await checkPhotoLink(url);
         await setUrl(url);
       }, 'Photo updated');
     };
+  });
+}
+
+/**
+ * Photo picker for use inside a form: preview, upload from the device, a link, or remove.
+ * Nothing is saved until the form is: call readPhotoField() first, then uploadPhotoBlob() if it has a blob.
+ */
+export function photoField(name, url) {
+  return h`<div class="field full" data-photo-field data-name="${name || ''}" data-current="${url || ''}"><label for="pf_link">Profile photo</label>
+    <div class="row wrap gap-16"><span data-pf-preview>${avatar(name || '?', url, 'xl')}</span>
+      <div class="row wrap"><label class="btn primary" style="cursor:pointer">${ic('upload')} Upload from this device<input type="file" class="sr-only" accept="image/*" data-pf-file></label>
+      <button class="btn ${url ? '' : 'hidden'}" type="button" data-pf-remove>Remove photo</button></div></div>
+    <input class="input mt-8" id="pf_link" type="text" inputmode="url" data-pf-link value="${/^https?:/i.test(url || '') ? url : ''}" placeholder="Or paste a picture link: https://…">
+    <span class="hint" data-pf-note>The photo changes when you press Save.</span></div>`;
+}
+
+const picked = new WeakMap(); // photo field -> { blob } or { url } chosen but not saved yet
+function setPicked(box, choice, previewUrl, note) {
+  picked.set(box, choice);
+  mount($('[data-pf-preview]', box), avatar(box.dataset.name || '?', null, 'xl'));
+  if (previewUrl) $('[data-pf-preview] .avatar', box).innerHTML = String(h`<img src="${previewUrl}" alt="" referrerpolicy="no-referrer">`);
+  $('[data-pf-remove]', box).classList.toggle('hidden', !previewUrl);
+  $('[data-pf-note]', box).textContent = note;
+}
+document.addEventListener('change', async (e) => {
+  const box = e.target.closest?.('[data-photo-field]');
+  if (!box) return;
+  if (e.target.matches('[data-pf-link]')) {
+    const url = photoLink(e.target.value) || null;
+    return setPicked(box, { url }, url, url ? 'Press Save to use this link.' : 'Press Save to remove the photo.');
+  }
+  const file = e.target.matches('[data-pf-file]') && e.target.files?.[0];
+  if (!file) return;
+  try {
+    const blob = await shrinkImage(file, 512);
+    const preview = await readDataUrl(blob);
+    $('[data-pf-link]', box).value = '';
+    setPicked(box, { blob }, preview, 'Picture ready. Press Save to use it.');
+  } catch (err) { toastError(err); }
+  finally { e.target.value = ''; }
+});
+document.addEventListener('click', (e) => {
+  const box = e.target.closest('[data-pf-remove]')?.closest('[data-photo-field]');
+  if (!box) return;
+  $('[data-pf-link]', box).value = '';
+  setPicked(box, { url: null }, null, 'Press Save to remove the photo.');
+});
+
+/** What the user chose: {} = unchanged, { url } = link or null to remove, { blob } = picture to upload. */
+export async function readPhotoField(form) {
+  const box = $('[data-photo-field]', form);
+  const choice = (box && picked.get(box)) || {};
+  if (choice.url && choice.url !== box.dataset.current) await checkPhotoLink(choice.url);
+  return choice;
+}
+export const uploadPhotoBlob = (employeeId, blob) => api(`/employees/${employeeId}/photo`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } });
+
+async function checkPhotoLink(url) {
+  if (!/^https:\/\/\S+$/i.test(url)) throw new Error('The photo link must be a full link starting with https://');
+  await loadImage(url, 'This link does not open a picture. Check that it is public and links to the picture itself, or upload the picture instead.');
+}
+
+function readDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('This picture could not be read. Try another one.'));
+    r.readAsDataURL(blob);
   });
 }
 
@@ -70,12 +136,7 @@ function loadImage(src, message) {
 }
 
 async function shrinkImage(file, max) {
-  const dataUrl = await new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = () => reject(new Error('This picture could not be read. Try another one.'));
-    r.readAsDataURL(file);
-  });
+  const dataUrl = await readDataUrl(file);
   // Some phones report no file type, so whether it decodes decides if it is a picture.
   const img = await loadImage(String(dataUrl).replace(/^data:(application\/octet-stream)?;/, 'data:image/jpeg;'), 'This picture could not be read. Try a JPG or PNG.');
   const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));

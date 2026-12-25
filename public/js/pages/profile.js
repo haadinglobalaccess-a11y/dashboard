@@ -1,6 +1,6 @@
 import { get, post, patch, del } from '../api.js';
 import { h, ic, mount, $, $$, on, fmt, avatar, toast, toastError, errorState, skeleton, confirmDialog } from '../ui.js';
-import { changePhoto } from './shared.js';
+import { changePhoto, photoField, readPhotoField, uploadPhotoBlob } from './shared.js';
 
 const device = (ua = '') => (/iPhone|Android/i.test(ua) ? 'Phone' : /iPad|Tablet/i.test(ua) ? 'Tablet' : 'Computer') + ' · ' + ((/Edg\//.test(ua) && 'Edge') || (/Chrome\//.test(ua) && 'Chrome') || (/Firefox\//.test(ua) && 'Firefox') || (/Safari\//.test(ua) && 'Safari') || 'Browser');
 
@@ -15,7 +15,8 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
       <div class="grid g-2">
         <div class="stack gap-16">
           <div class="card"><div class="card-body row gap-16">${avatar(e?.full_name || me.user.email, e?.photo_url, 'lg')}<div><h2>${e?.full_name || me.user.email}</h2><div class="muted small">${e?.designation || ''}${e?.department_name ? ` · ${[e.department_name, ...(e.extra_department_names || [])].join(' + ')}` : ''}</div><div class="row mt-8"><span class="badge accent plain">${me.user.roleLabel}</span><span class="xs muted">${me.user.email}</span></div>${e ? h`<div class="mt-8"><button class="btn sm" type="button" data-upload-photo>${ic('upload')} Change photo</button></div>` : ''}</div></div></div>
-          ${e ? h`<form class="card" data-profile novalidate><div class="card-head"><h2>Contact details</h2></div><div class="card-body form-grid">
+          ${e ? h`<form class="card" data-profile novalidate><div class="card-head"><h2>Edit profile</h2></div><div class="card-body form-grid">
+            ${photoField(e.full_name, e.photo_url)}
             <div class="field full"><label for="p_name">Your name</label><input class="input" id="p_name" name="full_name" value="${e.full_name || ''}" maxlength="120" required><span class="hint">Shown at the top of your dashboard and to your team.</span></div>
             <div class="field"><label for="p_phone">Phone</label><input class="input" id="p_phone" name="phone" value="${e.phone || ''}"></div>
             <div class="field full"><span class="hint">Department, designation and other employment details are managed by your administrator.</span></div>
@@ -41,8 +42,15 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
   on(el, 'submit', '[data-profile]', async (e, f) => {
     e.preventDefault();
     if (!f.full_name.value.trim()) return toast('Please enter your name', 'bad');
-    try { const r = await patch('/auth/profile', { full_name: f.full_name.value.trim(), phone: f.phone.value || null }); Object.assign(me, r); toast('Profile saved'); await refreshMe(); load(); }
-    catch (err) { toastError(err); }
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const photo = await readPhotoField(f);
+      const r = await patch('/auth/profile', { full_name: f.full_name.value.trim(), phone: f.phone.value || null, ...('url' in photo ? { photo_url: photo.url } : {}) });
+      if (photo.blob) r.employee.photo_url = (await uploadPhotoBlob(me.employee.id, photo.blob)).photo_url;
+      Object.assign(me, r); toast('Profile saved'); await refreshMe(); load();
+    } catch (err) { toastError(err); }
+    finally { btn.disabled = false; }
   });
   on(el, 'click', '[data-upload-photo]', async () => {
     if (!me.employee) return;

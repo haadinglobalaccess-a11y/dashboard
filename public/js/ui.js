@@ -263,6 +263,7 @@ function fieldHtml(f, value) {
       }) : h`<div class="muted small" style="padding:6px">No options available</div>`}</div>`;
       break;
     }
+    case 'custom': return f.html; // the caller reads its value from the form itself
     case 'checkbox': return h`<div class="field ${f.full ? 'full' : ''}"><label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" name="${f.name}" ${v ? raw('checked') : ''}> ${f.label}</label>${f.hint ? h`<span class="hint">${f.hint}</span>` : ''}</div>`;
     default:
       control = h`<input class="input" id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${v}" placeholder="${f.placeholder || ''}" ${f.min !== undefined ? raw(`min="${esc(f.min)}"`) : ''} ${f.max !== undefined ? raw(`max="${esc(f.max)}"`) : ''} ${f.step ? raw(`step="${esc(f.step)}"`) : ''} ${f.autocomplete ? raw(`autocomplete="${esc(f.autocomplete)}"`) : ''}>`;
@@ -324,7 +325,7 @@ export function formDrawer({ title, subtitle = '', fields, values = {}, submitLa
       btn.disabled = true;
       btn.innerHTML = String(h`<span class="spinner"></span> Saving…`);
       try {
-        const result = await onSubmit(vals);
+        const result = await onSubmit(vals, form);
         done = true;
         resolve(result ?? true);
         o.close();
