@@ -4,14 +4,14 @@ import { changePhoto, photoField, readPhotoField, uploadPhotoBlob } from './shar
 
 const device = (ua = '') => (/iPhone|Android/i.test(ua) ? 'Phone' : /iPad|Tablet/i.test(ua) ? 'Tablet' : 'Computer') + ' · ' + ((/Edg\//.test(ua) && 'Edge') || (/Chrome\//.test(ua) && 'Chrome') || (/Firefox\//.test(ua) && 'Firefox') || (/Safari\//.test(ua) && 'Safari') || 'Browser');
 
-export default async function profile({ el, me, setCrumbs, refreshMe }) {
+export default async function profile({ el, me, query, setCrumbs, refreshMe }) {
   setCrumbs([{ label: 'My profile & security' }]);
   mount(el, skeleton(4));
   async function load() {
     let sessions;
     try { sessions = await get('/auth/sessions'); } catch (e) { mount(el, errorState(e)); el.querySelector('[data-retry]')?.addEventListener('click', load); return; }
     const e = me.employee;
-    mount(el, h`<div class="page-head"><div><h1>My profile & security</h1><p class="desc">Your contact details, appearance, password and signed-in devices.</p></div></div>
+    mount(el, h`<div class="page-head"><div><h1>My profile & security</h1><p class="desc">Your contact details, appearance, password and signed-in devices.</p></div><div class="page-actions"><button class="btn primary" type="button" data-edit-profile>${ic('edit')} Edit profile</button></div></div>
       <div class="grid g-2">
         <div class="stack gap-16">
           <div class="card"><div class="card-body row gap-16">${avatar(e?.full_name || me.user.email, e?.photo_url, 'lg')}<div><h2>${e?.full_name || me.user.email}</h2><div class="muted small">${e?.designation || ''}${e?.department_name ? ` · ${[e.department_name, ...(e.extra_department_names || [])].join(' + ')}` : ''}</div><div class="row mt-8"><span class="badge accent plain">${me.user.roleLabel}</span><span class="xs muted">${me.user.email}</span></div>${e ? h`<div class="mt-8"><button class="btn sm" type="button" data-upload-photo>${ic('upload')} Change photo</button></div>` : ''}</div></div></div>
@@ -20,7 +20,8 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
             <div class="field full"><label for="p_name">Your name</label><input class="input" id="p_name" name="full_name" value="${e.full_name || ''}" maxlength="120" required><span class="hint">Shown at the top of your dashboard and to your team.</span></div>
             <div class="field"><label for="p_phone">Phone</label><input class="input" id="p_phone" name="phone" value="${e.phone || ''}"></div>
             <div class="field full"><span class="hint">Department, designation and other employment details are managed by your administrator.</span></div>
-            <div class="full row" style="justify-content:flex-end"><button class="btn primary" type="submit">Save</button></div></div></form>` : ''}
+            <div class="full row" style="justify-content:flex-end"><button class="btn primary" type="submit">Save</button></div></div></form>`
+          : h`<div class="card" data-profile-missing><div class="card-head"><h2>Edit profile</h2></div><div class="card-body"><p>Your login isn’t linked to an employee record yet, so there is no name or photo to edit.</p><p class="muted small mt-8">${me.user.role === 'super_admin' ? 'Add yourself in Employees, then open your login in User Management and choose that record under Employee.' : 'Ask your administrator to link your login to your employee record.'}</p></div></div>`}
           <div class="card"><div class="card-head"><h2>Appearance</h2></div><div class="card-body"><div class="seg">${[['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'monitor', 'System']].map(([k, i, l]) => h`<button data-theme="${k}" class="${(me.user.theme || 'system') === k ? 'on' : ''}">${ic(i)} ${l}</button>`)}</div></div></div>
         </div>
         <div class="stack gap-16">
@@ -39,6 +40,13 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
         </div>
       </div>`);
   }
+  const showEditor = () => {
+    const card = $('form[data-profile], [data-profile-missing]', el);
+    if (!card) return;
+    card.style.scrollMarginTop = '80px'; // clear of the fixed top bar
+    card.scrollIntoView({ block: 'start' });
+  };
+  on(el, 'click', '[data-edit-profile]', showEditor);
   on(el, 'submit', '[data-profile]', async (e, f) => {
     e.preventDefault();
     if (!f.full_name.value.trim()) return toast('Please enter your name', 'bad');
@@ -79,4 +87,5 @@ export default async function profile({ el, me, setCrumbs, refreshMe }) {
   on(el, 'click', '[data-revoke]', async (e, b) => { try { await del(`/auth/sessions/${b.dataset.revoke}`); toast('Device signed out'); load(); } catch (err) { toastError(err); } });
   on(el, 'click', '[data-others]', async () => { if (await confirmDialog({ title: 'Sign out all other devices?', confirm: 'Sign out others' })) { try { await post('/auth/sessions/revoke-others'); toast('Other devices signed out'); load(); } catch (err) { toastError(err); } } });
   await load();
+  if (query?.get('edit')) showEditor();
 }

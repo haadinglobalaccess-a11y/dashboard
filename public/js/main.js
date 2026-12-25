@@ -182,6 +182,7 @@ function bindShell() {
     const me = state.me;
     popMenu(e.currentTarget, [
       { head: h`<div style="font-weight:600">${me.employee?.full_name || me.user.email}</div><div class="xs muted">${me.user.email} · ${me.user.roleLabel}</div>` },
+      { label: 'Edit profile & photo', icon: 'edit', onClick: () => navigate('/profile?edit=1') },
       { label: 'My profile & security', icon: 'user', onClick: () => navigate('/profile') },
       { label: 'My workspace', icon: 'workspace', onClick: () => navigate('/workspace') },
       '-',
